@@ -1,0 +1,362 @@
+import type {
+    ReaSoundsBridgeRuntime,
+    ReaSoundsNativeFileStat,
+    ReaSoundsNativeHttpResponse,
+    ReaSoundsLoopFitContext,
+} from "../types/reaper-bridge"
+
+const memoryFiles = new Map<string, Uint8Array>()
+const memoryDirectories = new Set<string>()
+const nativeHttpQueue: Array<() => Promise<void>> = []
+const MAX_NATIVE_HTTP_CONCURRENCY = 1
+
+let nativeHttpActiveCount = 0
+
+export function getReaperApi(): ReaSoundsBridgeRuntime | undefined {
+    return window.ReaperAPI
+}
+
+export async function waitForReaperApiAvailability(timeoutMs = 10000) {
+    const existingApi = getReaperApi()
+    if (existingApi) {
+        return existingApi
+    }
+
+    const browserWindow = window as Window & {
+        chrome?: { webview?: unknown }
+        webkit?: { messageHandlers?: { reasoundsBridge?: unknown } }
+    }
+
+    const hasNativeTransport =
+        Boolean(browserWindow.chrome?.webview) ||
+        Boolean(browserWindow.webkit?.messageHandlers?.reasoundsBridge)
+
+    if (!hasNativeTransport) {
+        return undefined
+    }
+
+    return await new Promise<ReaSoundsBridgeRuntime | undefined>((resolve) => {
+        let settled = false
+
+        const cleanup = () => {
+            document.removeEventListener("reaperapi-ready", handleReady)
+            document.removeEventListener(
+                "reaperapi-unavailable",
+                handleUnavailable,
+            )
+            window.clearTimeout(timeoutId)
+        }
+
+        const finish = () => {
+            if (settled) {
+                return
+            }
+
+            settled = true
+            cleanup()
+            resolve(getReaperApi())
+        }
+
+        const handleReady = () => finish()
+        const handleUnavailable = () => finish()
+        const timeoutId = window.setTimeout(finish, timeoutMs)
+
+        document.addEventListener("reaperapi-ready", handleReady)
+        document.addEventListener("reaperapi-unavailable", handleUnavailable)
+    })
+}
+
+export function normalizeWindowsPath(path: string) {
+    return path.replaceAll("/", "\\")
+}
+
+export function joinWindowsPath(...parts: string[]) {
+    const filtered = parts.filter(Boolean)
+    if (filtered.length === 0) {
+        return ""
+    }
+
+    return filtered
+        .map((part, index) => {
+            const normalized = normalizeWindowsPath(part)
+            if (index === 0) {
+                return normalized.replace(/[\\]+$/, "")
+            }
+
+            return normalized.replace(/^[\\]+/, "").replace(/[\\]+$/, "")
+        })
+        .join("\\")
+}
+
+export function dirname(path: string) {
+    const normalized = normalizeWindowsPath(path)
+    const lastSlash = normalized.lastIndexOf("\\")
+    if (lastSlash === -1) {
+        return ""
+    }
+    return normalized.slice(0, lastSlash)
+}
+
+export function isAbsolutePath(path: string) {
+    return /^[A-Za-z]:\\/.test(normalizeWindowsPath(path))
+}
+
+export async function getProjectMediaDirectory() {
+    const api = await waitForReaperApiAvailability()
+
+    try {
+        const snapshot = await api?.GetSoundBrowserSnapshot?.()
+        if (snapshot?.projectMediaDirectory) {
+            return snapshot.projectMediaDirectory
+        }
+    } catch (error) {
+        console.warn("Failed to read project media directory snapshot", error)
+    }
+
+    try {
+        const projectPath = await api?.GetProjectPath?.()
+        if (projectPath) {
+            return joinWindowsPath(dirname(projectPath), "Media", "ReaSounds")
+        }
+    } catch (error) {
+        console.warn("Failed to derive project media directory from project path", error)
+    }
+
+    return "C:\\ReaSounds"
+}
+
+export async function getLoopFitContext(): Promise<ReaSoundsLoopFitContext | null> {
+    const api = await waitForReaperApiAvailability()
+    if (!api?.GetLoopFitContext) {
+        return null
+    }
+
+    return await api.GetLoopFitContext()
+}
+
+export async function getAppConfigDirectory() {
+    return joinWindowsPath(await getProjectMediaDirectory(), ".reasounds-config")
+}
+
+export async function getAppCacheDirectory() {
+    return joinWindowsPath(await getProjectMediaDirectory(), ".reasounds-cache")
+}
+
+export function encodeBase64(data: Uint8Array) {
+    let binary = ""
+    data.forEach((value) => {
+        binary += String.fromCharCode(value)
+    })
+    return btoa(binary)
+}
+
+export function decodeBase64(dataBase64: string) {
+    const binary = atob(dataBase64)
+    return Uint8Array.from(binary, (char) => char.charCodeAt(0))
+}
+
+function normalizeRequestHeaders(
+    headers?: HeadersInit,
+): Record<string, string> {
+    if (!headers) {
+        return {}
+    }
+
+    if (headers instanceof Headers) {
+        return Object.fromEntries(headers.entries())
+    }
+
+    if (Array.isArray(headers)) {
+        return Object.fromEntries(
+            headers.map(([key, value]) => [key, String(value)]),
+        )
+    }
+
+    return Object.fromEntries(
+        Object.entries(headers).map(([key, value]) => [key, String(value)]),
+    )
+}
+
+function drainNativeHttpQueue() {
+    while (
+        nativeHttpActiveCount < MAX_NATIVE_HTTP_CONCURRENCY &&
+        nativeHttpQueue.length > 0
+    ) {
+        const runRequest = nativeHttpQueue.shift()
+        if (!runRequest) {
+            continue
+        }
+
+        nativeHttpActiveCount += 1
+        void runRequest().finally(() => {
+            nativeHttpActiveCount -= 1
+            drainNativeHttpQueue()
+        })
+    }
+}
+
+function enqueueNativeHttpRequest<T>(task: () => Promise<T>) {
+    return new Promise<T>((resolve, reject) => {
+        nativeHttpQueue.push(async () => {
+            try {
+                resolve(await task())
+            } catch (error) {
+                reject(error)
+            }
+        })
+
+        drainNativeHttpQueue()
+    })
+}
+
+function shouldUseNativeHttp(input: string) {
+    const normalized = input.trim().toLowerCase()
+    return (
+        normalized.startsWith("https://") || normalized.startsWith("http://")
+    )
+}
+
+export async function httpRequest(
+    input: string,
+    init: RequestInit = {},
+): Promise<Response> {
+    const api = getReaperApi()
+    const nativeHttpRequest = api?.HttpRequest
+    const shouldAttemptNativeFallback =
+        Boolean(nativeHttpRequest) && shouldUseNativeHttp(input)
+
+    try {
+        return await window.fetch(input, init)
+    } catch (browserError) {
+        if (!shouldAttemptNativeFallback) {
+            throw browserError
+        }
+
+        console.warn(
+            "Browser fetch failed, falling back to native HTTP",
+            input,
+            browserError,
+        )
+    }
+
+    if (nativeHttpRequest && shouldUseNativeHttp(input)) {
+        return await enqueueNativeHttpRequest(async () => {
+            const requestBody =
+                typeof init.body === "string"
+                    ? init.body
+                    : init.body instanceof URLSearchParams
+                      ? init.body.toString()
+                      : undefined
+
+            const nativeResponse: ReaSoundsNativeHttpResponse =
+                await nativeHttpRequest({
+                    body: requestBody,
+                    headers: normalizeRequestHeaders(init.headers),
+                    method: init.method ?? "GET",
+                    responseType: "arrayBuffer",
+                    url: input,
+                })
+
+            const body =
+                nativeResponse.bodyBase64 != null
+                    ? decodeBase64(nativeResponse.bodyBase64)
+                    : nativeResponse.bodyText ?? ""
+
+            return new Response(body, {
+                headers: nativeResponse.headers,
+                status: nativeResponse.status,
+            })
+        })
+    }
+
+    return await window.fetch(input, init)
+}
+
+export async function fileExists(path: string) {
+    const api = getReaperApi()
+    if (api?.FileExists) {
+        return await api.FileExists(path)
+    }
+
+    return memoryFiles.has(path) || memoryDirectories.has(path)
+}
+
+export async function fileMkdir(path: string) {
+    const api = getReaperApi()
+    if (api?.FileMkdir) {
+        return await api.FileMkdir(path)
+    }
+
+    memoryDirectories.add(path)
+    return true
+}
+
+export async function fileReadBinary(path: string) {
+    const api = getReaperApi()
+    if (api?.FileReadBinary) {
+        return decodeBase64(await api.FileReadBinary(path))
+    }
+
+    return memoryFiles.get(path) ?? new Uint8Array()
+}
+
+export async function fileReadText(path: string) {
+    const api = getReaperApi()
+    if (api?.FileReadText) {
+        return await api.FileReadText(path)
+    }
+
+    return localStorage.getItem(`reasounds:text:${path}`) ?? ""
+}
+
+export async function fileWriteBinary(path: string, data: Uint8Array) {
+    const api = getReaperApi()
+    if (api?.FileWriteBinary) {
+        return await api.FileWriteBinary(path, encodeBase64(data))
+    }
+
+    memoryFiles.set(path, data)
+    memoryDirectories.add(dirname(path))
+    return true
+}
+
+export async function fileWriteText(path: string, text: string) {
+    const api = getReaperApi()
+    if (api?.FileWriteText) {
+        return await api.FileWriteText(path, text)
+    }
+
+    localStorage.setItem(`reasounds:text:${path}`, text)
+    memoryDirectories.add(dirname(path))
+    return true
+}
+
+export async function fileStat(path: string): Promise<ReaSoundsNativeFileStat> {
+    const api = getReaperApi()
+    if (api?.FileStat) {
+        return await api.FileStat(path)
+    }
+
+    return {
+        isDirectory: memoryDirectories.has(path),
+        isFile: memoryFiles.has(path),
+    }
+}
+
+export async function insertMediaFile(path: string) {
+    const api = getReaperApi()
+    if (api?.InsertMediaFile) {
+        return await api.InsertMediaFile(path)
+    }
+
+    return false
+}
+
+export async function registerProjectMediaFile(path: string) {
+    const api = getReaperApi()
+    if (api?.RegisterProjectMediaFile) {
+        return await api.RegisterProjectMediaFile(path)
+    }
+
+    return false
+}

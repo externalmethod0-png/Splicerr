@@ -1,0 +1,8 @@
+{
+  "id": "reagit-manager",
+  "name": "ReaGit Manager",
+  "entry": "index.html",
+  "description": "Project memory layer for REAPER with cards, versions, tags and preview-oriented UX.",
+  "permissions": "GetPlatformInfo,GetCapabilities,GetProjectPath,GetSelectedTrackCount,GetTransportState,Main_OnCommand",
+  "trusted": "1"
+}

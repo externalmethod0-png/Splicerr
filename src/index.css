@@ -1,0 +1,137 @@
+:root {
+  --canvas: #0b0d11;
+  --canvas-elevated: #11141a;
+  --panel: #161922;
+  --panel-alt: #1b2029;
+  --panel-soft: #232833;
+  --border: #2c313b;
+  --border-strong: #474d59;
+  --text: #eef1f7;
+  --text-strong: #ffffff;
+  --muted: #a2a9b7;
+  --muted-strong: #cbd1dc;
+  --accent: #2d6bff;
+  --accent-hover: #1f59ea;
+  --accent-pressed: #1847bc;
+  --accent-soft: rgba(45, 107, 255, 0.2);
+  --accent-glow: rgba(45, 107, 255, 0.34);
+  --success: #22c55e;
+  --warning: #f5b93a;
+  --danger: #e81d01;
+  --shadow:
+    0 30px 80px rgba(0, 0, 0, 0.42),
+    0 14px 28px rgba(0, 0, 0, 0.32);
+  --font-sans:
+    'Aptos',
+    'Segoe UI Variable Text',
+    'Inter',
+    'SF Pro Text',
+    'Segoe UI',
+    sans-serif;
+  --font-heading:
+    'Aptos Display',
+    'Segoe UI Variable Display',
+    'Inter Tight',
+    'SF Pro Display',
+    'Aptos',
+    sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Cascadia Mono', 'Consolas', monospace;
+  font: 16px/1.5 var(--font-sans);
+  color: var(--text);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: var(--canvas);
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100svh;
+  background:
+    radial-gradient(circle at top left, rgba(45, 107, 255, 0.16), transparent 26%),
+    radial-gradient(circle at top right, rgba(255, 255, 255, 0.05), transparent 18%),
+    linear-gradient(180deg, #0f131a 0%, var(--canvas) 34%, #090b10 100%);
+}
+
+#root {
+  min-height: 100svh;
+}
+
+body,
+button,
+input,
+select {
+  font: inherit;
+  line-height: 1.35;
+}
+
+button,
+input,
+select {
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3,
+p,
+strong,
+code {
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  color: var(--text-strong);
+  font-family: var(--font-heading);
+}
+
+h1 {
+  font-size: clamp(1.72rem, 1.4vw + 1.05rem, 2.45rem);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-weight: 750;
+}
+
+h2 {
+  font-size: clamp(0.98rem, 0.45vw + 0.9rem, 1.2rem);
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  font-weight: 720;
+}
+
+h3 {
+  font-size: 1rem;
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+code {
+  display: inline-flex;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.07);
+  font-family: var(--font-mono);
+  font-size: 0.83rem;
+}
+
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 0.62rem;
+  color: #98a2b3;
+  font-weight: 700;
+}

@@ -1,0 +1,229 @@
+import { fetch } from "@tauri-apps/plugin-http"
+
+import { querySplice, SamplesSearch } from "$lib/splice/api"
+import { descrambleSample } from "$lib/splice/descrambler"
+import type {
+    AssetCategorySlug,
+    AssetSortType,
+    ChordType,
+    Key,
+    SampleAsset,
+    SamplesSearchResponse,
+    SortOrder,
+    TagSummaryEntry,
+} from "$lib/splice/types"
+
+import { globalAudio } from "./audio.svelte"
+import { loading } from "./loading.svelte"
+import {
+    appendUniqueItemsByUuid,
+    dedupeItemsByUuid,
+    resolveAssetFetchPlan,
+} from "./release-logic"
+
+export const DEFAULT_SORT = "relevance"
+export const PER_PAGE = 50
+
+export const randomSeed = () =>
+    Math.floor(Math.random() * Number.MAX_SAFE_INTEGER).toString()
+
+export const dataStore = $state({
+    sampleAssets: [] as SampleAsset[],
+    descrambledSamples: new Map<string, string>(),
+    tags: [] as string[],
+    tag_summary: [] as TagSummaryEntry[],
+    total_records: 0,
+})
+
+export const keys = [
+    "C",
+    "C#",
+    "D",
+    "D#",
+    "E",
+    "F",
+    "F#",
+    "G",
+    "G#",
+    "A",
+    "A#",
+    "B",
+] as const
+
+export const chord_types = ["major", "minor"]
+
+export const queryStore = $state({
+    query: "",
+    sort: DEFAULT_SORT as AssetSortType,
+    random_seed: randomSeed(),
+    order: "DESC" as SortOrder,
+    page: 1,
+    asset_category_slug: null as AssetCategorySlug | null,
+    bpm: null as string | null,
+    min_bpm: null as number | null,
+    max_bpm: null as number | null,
+    key: null as Key | null,
+    chord_type: null as ChordType | null,
+})
+
+const queryIdentity = $derived({
+    query: queryStore.query,
+    sort: queryStore.sort,
+    order: queryStore.order,
+    random_seed: queryStore.random_seed,
+    tags: dataStore.tags,
+    asset_category_slug: queryStore.asset_category_slug,
+    bpm: queryStore.bpm?.toString(),
+    min_bpm: queryStore.min_bpm,
+    max_bpm: queryStore.max_bpm,
+    key: queryStore.key,
+    chord_type: queryStore.chord_type,
+})
+
+export const storeCallbacks = $state({
+    onbeforedataupdate: null as (() => void) | null,
+    onbeforetagsupdate: null as (() => void) | null,
+})
+
+let currentQueryIdentity = ""
+const inFlightDescrambles = new Map<string, Promise<string>>()
+
+export const fetchAssets = () => {
+    const identityBeforeFetch = JSON.stringify(queryIdentity)
+    const { isNewQuery, requestedPage, storedPage } = resolveAssetFetchPlan(
+        currentQueryIdentity,
+        identityBeforeFetch,
+        queryStore.page
+    )
+
+    if (isNewQuery) {
+        queryStore.page = storedPage
+        storeCallbacks.onbeforedataupdate?.()
+    }
+
+    loading.assets = true
+
+    querySplice(SamplesSearch, {
+        ...queryIdentity,
+        page: requestedPage,
+        limit: PER_PAGE,
+    })
+        .then((response) => {
+            const searchResult = (response as SamplesSearchResponse)?.data
+                ?.assetsSearch
+
+            if (!searchResult) {
+                throw new Error("Splice did not return an assetsSearch payload")
+            }
+
+            const nextSampleAssets = dedupeItemsByUuid(searchResult.items)
+            const identityAfterFetch = JSON.stringify(queryIdentity)
+
+            if (identityBeforeFetch != identityAfterFetch) {
+                console.info("Ignored stale assets")
+                return
+            }
+
+            if (!isNewQuery && identityBeforeFetch == currentQueryIdentity) {
+                const appendedSampleAssets = appendUniqueItemsByUuid(
+                    dataStore.sampleAssets,
+                    nextSampleAssets
+                )
+
+                dataStore.sampleAssets.push(...appendedSampleAssets)
+                console.info("Loaded more assets")
+            } else {
+                for (const sampleAsset of dataStore.sampleAssets) {
+                    if (
+                        !nextSampleAssets.some(
+                            (other) => sampleAsset.uuid == other.uuid,
+                        ) &&
+                        sampleAsset.uuid != globalAudio.currentAsset?.uuid
+                    ) {
+                        freeDescrambledSample(sampleAsset.uuid)
+                    }
+                }
+
+                dataStore.sampleAssets = nextSampleAssets
+                currentQueryIdentity = identityAfterFetch
+                console.info("Loaded new assets")
+            }
+
+            dataStore.total_records = searchResult.response_metadata.records
+            storeCallbacks.onbeforetagsupdate?.()
+            dataStore.tag_summary = searchResult.tag_summary
+            loading.assets = false
+            loading.beforeFirstLoad = false
+            loading.fetchError = null
+        })
+        .catch((error: Error) => {
+            console.error("Failed to fetch assets", error)
+            loading.fetchError = error
+            loading.assets = false
+        })
+}
+
+export async function getDescrambledSampleURL(sampleAsset: SampleAsset) {
+    const existingBlobURL = dataStore.descrambledSamples.get(sampleAsset.uuid)
+    if (existingBlobURL) {
+        console.info("Reusing descrambled sample blob")
+        return existingBlobURL
+    }
+
+    const existingDescramble = inFlightDescrambles.get(sampleAsset.uuid)
+    if (existingDescramble) {
+        console.info("Reusing in-flight descramble")
+        return await existingDescramble
+    }
+
+    const nextDescramble = (async () => {
+        loading.samples.add(sampleAsset.uuid)
+        loading.samplesCount++
+
+        try {
+            const previewUrl = sampleAsset.files[0]?.url
+            if (!previewUrl) {
+                throw new Error("Sample preview URL is missing")
+            }
+
+            const response = await fetch(previewUrl)
+            if (!response.ok) {
+                throw new Error(
+                    `Sample preview request failed with status ${response.status}`,
+                )
+            }
+
+            const data = new Uint8Array(await response.arrayBuffer())
+            const descrambledData = descrambleSample(data)
+            const blob = new Blob([descrambledData], {
+                type: "audio/mp3",
+            })
+            const blobURL = window.URL.createObjectURL(blob)
+
+            dataStore.descrambledSamples.set(sampleAsset.uuid, blobURL)
+
+            console.info("Created descrambled sample blob")
+            return blobURL
+        } finally {
+            loading.samples.delete(sampleAsset.uuid)
+            loading.samplesCount--
+            inFlightDescrambles.delete(sampleAsset.uuid)
+        }
+    })()
+
+    inFlightDescrambles.set(sampleAsset.uuid, nextDescramble)
+    return await nextDescramble
+}
+
+export function freeDescrambledSample(uuid: string) {
+    const existingBlobURL = dataStore.descrambledSamples.get(uuid)
+    if (!existingBlobURL) {
+        return false
+    }
+
+    dataStore.descrambledSamples.delete(uuid)
+    window.URL.revokeObjectURL(existingBlobURL)
+    console.info("Freed descrambled sample")
+
+    return true
+}
