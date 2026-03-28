@@ -1,4 +1,4 @@
-﻿.reasounds-shell {
+.splicerr-shell {
   max-width: 1560px;
   margin: 0 auto;
   padding: 18px;
@@ -341,7 +341,7 @@
 }
 
 @media (max-width: 760px) {
-  .reasounds-shell {
+  .splicerr-shell {
     padding: 12px;
   }
 

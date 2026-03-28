@@ -9,11 +9,12 @@ const sourceDir = path.join(rootDir, 'webview original')
 const buildDir = path.join(rootDir, 'build', 'native-host')
 const frontendOutputDir = path.join(rootDir, 'dist')
 const standaloneUserPluginsDir = path.join(rootDir, 'standalone-dist', 'UserPlugins')
-const legacyStandalonePluginTarget = path.join(standaloneUserPluginsDir, 'reasounds.dll')
+const pluginExtension = process.platform === 'win32' ? '.dll' : '.dylib'
+const legacyStandalonePluginTarget = path.join(standaloneUserPluginsDir, `splicerr${pluginExtension}`)
 const embeddedAppSource = path.join(
   buildDir,
   'generated',
-  'embedded_reaper_react.cpp',
+  'embedded_splicerr.cpp',
 )
 
 function getArgValue(flag) {
@@ -56,22 +57,27 @@ function runNpmScript(scriptName) {
 async function syncStandalonePlugin(config) {
   const standalonePluginFilename =
     config.toLowerCase() === 'debug'
-      ? 'reaper_reasounds_debug.dll'
-      : 'reaper_reasounds.dll'
+      ? `reaper_splicerr_debug${pluginExtension}`
+      : `reaper_splicerr${pluginExtension}`
   const nativePluginSource = path.join(buildDir, config, standalonePluginFilename)
   const standalonePluginTarget = path.join(standaloneUserPluginsDir, standalonePluginFilename)
   await mkdir(standaloneUserPluginsDir, { recursive: true })
   await rm(legacyStandalonePluginTarget, { force: true })
   await cp(nativePluginSource, standalonePluginTarget, { force: true })
-  console.log(`Synced standalone plugin DLL: ${standalonePluginTarget}`)
+  console.log(`Synced standalone plugin: ${standalonePluginTarget}`)
 }
 
-const config = getArgValue('--config') ?? process.env.REAGIT_NATIVE_CONFIG ?? 'Release'
+const config =
+  getArgValue('--config') ??
+  process.env.SPLICERR_NATIVE_CONFIG ??
+  process.env.REAGIT_NATIVE_CONFIG ??
+  'Release'
 const target =
   getArgValue('--target') ??
-  (config.toLowerCase() === 'debug' ? 'reaper_react_debug' : 'reaper_react')
+  (config.toLowerCase() === 'debug' ? 'reaper_splicerr_debug' : 'reaper_splicerr')
 const skipFrontendBuild =
   process.argv.includes('--skip-frontend-build') ||
+  process.env.SPLICERR_SKIP_FRONTEND_BUILD === '1' ||
   process.env.REAGIT_SKIP_FRONTEND_BUILD === '1'
 
 if (!skipFrontendBuild) {
@@ -85,7 +91,11 @@ run('node', [
 ])
 
 if (process.platform === 'win32') {
-  const arch = getArgValue('--arch') ?? process.env.REAGIT_NATIVE_ARCH ?? 'x64'
+  const arch =
+    getArgValue('--arch') ??
+    process.env.SPLICERR_NATIVE_ARCH ??
+    process.env.REAGIT_NATIVE_ARCH ??
+    'x64'
   const staleLoaderOutput = path.join(buildDir, config, 'WebView2Loader.dll')
 
   run('cmake', [
@@ -97,13 +107,13 @@ if (process.platform === 'win32') {
     'Visual Studio 17 2022',
     '-A',
     arch,
-    `-DREAPER_REACT_EMBED_CPP=${embeddedAppSource}`,
+    `-DSPLICERR_EMBED_CPP=${embeddedAppSource}`,
   ])
   run('cmake', ['--build', buildDir, '--config', config, '--target', target])
   await rm(staleLoaderOutput, { force: true })
   await syncStandalonePlugin(config)
 
-  console.log('Built native ReaSounds host:')
+  console.log('Built native Splicerr host:')
   console.log(`  Target : ${target}`)
   console.log(`  Config : ${config}`)
   console.log(`  Embedded frontend source : ${embeddedAppSource}`)
@@ -117,12 +127,12 @@ if (process.platform === 'win32') {
     '-B',
     buildDir,
     `-DCMAKE_BUILD_TYPE=${config}`,
-    `-DREAPER_REACT_EMBED_CPP=${embeddedAppSource}`,
+    `-DSPLICERR_EMBED_CPP=${embeddedAppSource}`,
   ])
   run('cmake', ['--build', buildDir, '--config', config, '--target', target])
   await syncStandalonePlugin(config)
 
-  console.log('Built native ReaSounds host:')
+  console.log('Built native Splicerr host:')
   console.log(`  Target : ${target}`)
   console.log(`  Config : ${config}`)
   console.log(`  Embedded frontend source : ${embeddedAppSource}`)

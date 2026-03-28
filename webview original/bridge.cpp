@@ -3,7 +3,7 @@
 #endif
 #include "bridge.h"
 
-#include "embedded_reaper_react.h"
+#include "embedded_splicerr.h"
 #include "helpers.h"
 #include "log.h"
 #include "reagit_backend.h"
@@ -42,12 +42,12 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr const char* kBridgeVersion = "embedded-reasounds-1";
+constexpr const char* kBridgeVersion = "embedded-splicerr-1";
 constexpr int kBridgeTimeoutMs = 10000;
 constexpr size_t kHttpResponseLimitBytes = 32 * 1024 * 1024;
-constexpr const char* kProjectRootsExtSection = "ReaGit";
+constexpr const char* kProjectRootsExtSection = "Splicerr";
 constexpr const char* kProjectRootsExtKey = "project_roots_json";
-constexpr const char* kProjectMediaSubdirectory = "ReaSounds";
+constexpr const char* kProjectMediaSubdirectory = "Splicerr";
 
 std::unordered_set<std::string> g_registeredProjectMediaKeys;
 
@@ -447,7 +447,7 @@ std::string BuildResponseJson(
   const std::string& errorMessage)
 {
   std::string response =
-    "{\"__reasoundsBridge\":true,\"kind\":\"response\",\"id\":" + JsonString(id) +
+    "{\"__splicerrBridge\":true,\"kind\":\"response\",\"id\":" + JsonString(id) +
     ",\"ok\":" + JsonBool(ok);
 
   if (ok)
@@ -504,7 +504,7 @@ std::string BuildCapabilityListJson()
     },
     {
       "project-root-storage",
-      "Persists ReaGit project-root folders in REAPER local ExtState on this machine.",
+      "Persists Splicerr project-root folders in REAPER local ExtState on this machine.",
       "reaper",
       GetExtState != nullptr && SetExtState != nullptr,
     },
@@ -528,7 +528,7 @@ std::string BuildCapabilityListJson()
     },
     {
       "project-time-tracking",
-      "Accrues separate open/active timers for the current project and mirrors them into a ReaGit JSON export.",
+      "Accrues separate open/active timers for the current project and mirrors them into a Splicerr JSON export.",
       "reaper",
       EnumProjects != nullptr && SetExtState != nullptr,
     },
@@ -569,11 +569,11 @@ std::string BuildPlatformInfoJson()
 #ifdef _WIN32
   const char* platform = "windows";
   const char* browserBackend = "WebView2";
-  const char* binaryKind = "reaper_reasounds.dll";
+  const char* binaryKind = "reaper_splicerr.dll";
 #else
   const char* platform = "macos";
   const char* browserBackend = "WKWebView";
-  const char* binaryKind = "reaper_reasounds.dylib";
+  const char* binaryKind = "reaper_splicerr.dylib";
 #endif
 
   return
@@ -582,7 +582,7 @@ std::string BuildPlatformInfoJson()
     ",\"browserBackend\":" + JsonString(browserBackend) +
     ",\"localAppsRoot\":" + JsonString(resourcePath ? resourcePath : "") +
     ",\"localAppsRuntime\":false" +
-    ",\"embeddedAppUrl\":" + JsonString(GetEmbeddedReaperReactUrl()) +
+    ",\"embeddedAppUrl\":" + JsonString(GetEmbeddedSplicerrUrl()) +
     ",\"platform\":" + JsonString(platform) +
     ",\"trustedLocalAppBridge\":true}";
 }
@@ -942,23 +942,23 @@ std::string BuildSoundBrowserSnapshotJson()
 
     if (!projectDirectory.empty())
     {
-      projectMediaDirectory = (projectDirectory / "Media" / "ReaSounds").string();
+      projectMediaDirectory = (projectDirectory / "Media" / "Splicerr").string();
     }
   }
 
   const std::string notice =
     projectPath.empty()
-      ? "Embedded ReaSounds host is running, but no active project path is available yet. Showing the web shell fallback catalog."
-      : "Embedded ReaSounds host is running. Splice search, preview decode, WAV render and native drag are wired in this build, and saved WAVs are registered with the active REAPER project.";
+      ? "Embedded Splicerr host is running, but no active project path is available yet. Showing the web shell fallback catalog."
+      : "Embedded Splicerr host is running. Splice search, preview decode, WAV render and native drag are wired in this build, and saved WAVs are registered with the active REAPER project.";
 
   return
-    std::string("{\"bridgeMode\":\"Embedded ReaSounds host\"") +
+    std::string("{\"bridgeMode\":\"Embedded Splicerr host\"") +
     ",\"dataMode\":\"native-shell\"" +
     ",\"notice\":" + JsonString(notice) +
     ",\"projectPath\":" + JsonString(projectPath) +
     ",\"projectMediaDirectory\":" + JsonString(projectMediaDirectory) +
     ",\"capabilities\":[" +
-      "{\"detail\":\"Reads the active REAPER project path and derives a target Media/ReaSounds folder.\",\"id\":\"project-context\",\"label\":\"Project context\",\"status\":\"available\"}," +
+      "{\"detail\":\"Reads the active REAPER project path and derives a target Media/Splicerr folder.\",\"id\":\"project-context\",\"label\":\"Project context\",\"status\":\"available\"}," +
       "{\"detail\":\"Queries the Splice catalog with native HTTP and structured filters.\",\"id\":\"splice-search\",\"label\":\"Splice search\",\"status\":\"available\"}," +
       "{\"detail\":\"Descrambles previews, decodes audio, renders a clean WAV and registers it with the active REAPER project.\",\"id\":\"wav-render\",\"label\":\"Preview to WAV\",\"status\":\"available\"}," +
       "{\"detail\":\"Starts a native file drag using the rendered audio file as the payload.\",\"id\":\"native-drag\",\"label\":\"Native drag-out\",\"status\":\"available\"}," +
@@ -1460,7 +1460,7 @@ bool HttpRequestWindows(
 
   if (!IsAllowedHttpUrl(url))
   {
-    errorMessage = "Only http/https URLs are allowed for ReaSounds HTTP requests.";
+    errorMessage = "Only http/https URLs are allowed for Splicerr HTTP requests.";
     return false;
   }
 
@@ -1503,7 +1503,7 @@ bool HttpRequestWindows(
   const bool secure = components.nScheme == INTERNET_SCHEME_HTTPS;
 
   HINTERNET session = InternetOpenW(
-    L"ReaSounds/1.0",
+    L"Splicerr/1.0",
     INTERNET_OPEN_TYPE_PRECONFIG,
     nullptr,
     nullptr,
@@ -1651,7 +1651,7 @@ bool HttpRequestWindows(
 
     if (response.body.size() + static_cast<size_t>(readSize) > kHttpResponseLimitBytes)
     {
-      errorMessage = "HTTP response exceeded ReaSounds bridge size limit.";
+      errorMessage = "HTTP response exceeded Splicerr bridge size limit.";
       break;
     }
 
@@ -2288,14 +2288,14 @@ std::string BuildBootstrapScript()
 
   return std::string(R"JS(
 (function () {
-  if (window.__reasoundsBridgeBootstrapped) {
+  if (window.__splicerrBridgeBootstrapped) {
     if (window.ReaperAPI) {
       document.dispatchEvent(new Event('reaperapi-ready'));
     }
     return;
   }
 
-  window.__reasoundsBridgeBootstrapped = true;
+  window.__splicerrBridgeBootstrapped = true;
 
   const pending = new Map();
   let nextRequestId = 1;
@@ -2306,7 +2306,7 @@ std::string BuildBootstrapScript()
   }
 
   function onNativeMessage(payload) {
-    if (!payload || payload.__reasoundsBridge !== true || payload.kind !== 'response') {
+    if (!payload || payload.__splicerrBridge !== true || payload.kind !== 'response') {
       return;
     }
 
@@ -2337,7 +2337,7 @@ std::string BuildBootstrapScript()
     const appleBridge =
       window.webkit &&
       window.webkit.messageHandlers &&
-      window.webkit.messageHandlers.reasoundsBridge;
+      window.webkit.messageHandlers.splicerrBridge;
 
     if (appleBridge && typeof appleBridge.postMessage === 'function') {
       appleBridge.postMessage(payload);
@@ -2353,7 +2353,7 @@ std::string BuildBootstrapScript()
     });
   }
 
-  window.addEventListener('reasounds-native-message', function (event) {
+  window.addEventListener('splicerr-native-message', function (event) {
     onNativeMessage(event.detail);
   });
 
@@ -2361,7 +2361,7 @@ std::string BuildBootstrapScript()
     return new Promise(function (resolve, reject) {
       const id = String(nextRequestId++);
       const payload = {
-        __reasoundsBridge: true,
+        __splicerrBridge: true,
         kind: 'request',
         id: id,
         method: method,
@@ -2386,7 +2386,7 @@ std::string BuildBootstrapScript()
   }
 
   function callFrontendRuntime(methodName, args) {
-    const runtime = window.ReaSoundsRuntime;
+    const runtime = window.SplicerrRuntime;
     const runtimeMethod = runtime && runtime[methodName];
 
     if (typeof runtimeMethod !== 'function') {
@@ -2550,12 +2550,12 @@ std::string BuildBootstrapScript()
 
 } // namespace
 
-std::string GetReaSoundsBridgeBootstrapScript()
+std::string GetSplicerrBridgeBootstrapScript()
 {
   return BuildBootstrapScript();
 }
 
-bool HandleReaSoundsBridgeRequestJson(
+bool HandleSplicerrBridgeRequestJson(
   const std::string& requestJson,
   std::string& responseJson,
   bool allowPrivilegedCalls)
@@ -2577,7 +2577,7 @@ bool HandleReaSoundsBridgeRequestJson(
       break;
     }
 
-    if (!IsTruthyValue(GetElementString(root->get_item_by_name("__reasoundsBridge"))))
+    if (!IsTruthyValue(GetElementString(root->get_item_by_name("__splicerrBridge"))))
     {
       break;
     }
@@ -2610,7 +2610,7 @@ bool HandleReaSoundsBridgeRequestJson(
         id,
         false,
         {},
-        "ReaSounds bridge is unavailable for the current page.");
+        "Splicerr bridge is unavailable for the current page.");
       handled = true;
       break;
     }
@@ -2975,7 +2975,7 @@ bool HandleReaSoundsBridgeRequestJson(
         id,
         false,
         {},
-        method + " is not implemented in this ReaSounds build yet.");
+        method + " is not implemented in this Splicerr build yet.");
       handled = true;
       break;
     }

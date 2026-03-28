@@ -125,7 +125,7 @@ const inputDir = path.resolve(rootDir, getArgValue('--input') ?? 'dist')
 const outFile = path.resolve(
   rootDir,
   getArgValue('--out') ??
-    path.join('build', 'native-host', 'generated', 'embedded_reaper_react.cpp'),
+    path.join('build', 'native-host', 'generated', 'embedded_splicerr.cpp'),
 )
 
 const assetFiles = await collectAssetFiles(inputDir)
@@ -155,13 +155,13 @@ for (const relativePath of assetFiles) {
 
 const indexAsset = assetRecords.find((asset) => asset.relativePath === indexAssetPath)
 
-const cppSource = `#include "embedded_reaper_react.h"
+const cppSource = `#include "embedded_splicerr.h"
 
 #include <cstring>
 
 namespace {
 
-constexpr const char* kEmbeddedReaperReactUrl = "reasounds://app";
+constexpr const char* kEmbeddedSplicerrUrl = "splicerr://app";
 
 ${assetRecords
   .map(
@@ -169,7 +169,7 @@ ${assetRecords
 ${asset.formattedBytes}
 };
 
-const EmbeddedReaSoundsAsset ${asset.cppRecordName} = {
+const EmbeddedSplicerrAsset ${asset.cppRecordName} = {
   "${asset.webPath}",
   "${asset.contentType}",
   ${asset.cppArrayName},
@@ -178,26 +178,26 @@ const EmbeddedReaSoundsAsset ${asset.cppRecordName} = {
   )
   .join('\n\n')}
 
-const EmbeddedReaSoundsAsset* const kEmbeddedReaSoundsAssets[] = {
+const EmbeddedSplicerrAsset* const kEmbeddedSplicerrAssets[] = {
 ${assetRecords.map((asset) => `  &${asset.cppRecordName}`).join(',\n')}
 };
 
-constexpr std::size_t kEmbeddedReaSoundsAssetCount =
-  sizeof(kEmbeddedReaSoundsAssets) / sizeof(kEmbeddedReaSoundsAssets[0]);
+constexpr std::size_t kEmbeddedSplicerrAssetCount =
+  sizeof(kEmbeddedSplicerrAssets) / sizeof(kEmbeddedSplicerrAssets[0]);
 
 } // namespace
 
-const char* GetEmbeddedReaperReactUrl()
+const char* GetEmbeddedSplicerrUrl()
 {
-  return kEmbeddedReaperReactUrl;
+  return kEmbeddedSplicerrUrl;
 }
 
-bool IsEmbeddedReaperReactUrl(const std::string& url)
+bool IsEmbeddedSplicerrUrl(const std::string& url)
 {
-  return url.empty() || url == kEmbeddedReaperReactUrl;
+  return url.empty() || url == kEmbeddedSplicerrUrl;
 }
 
-const std::string& GetEmbeddedReaperReactHtml()
+const std::string& GetEmbeddedSplicerrHtml()
 {
   static const std::string html(
     reinterpret_cast<const char*>(${indexAsset.cppArrayName}),
@@ -205,14 +205,14 @@ const std::string& GetEmbeddedReaperReactHtml()
   return html;
 }
 
-const EmbeddedReaSoundsAsset* GetEmbeddedReaSoundsAsset(const char* path)
+const EmbeddedSplicerrAsset* GetEmbeddedSplicerrAsset(const char* path)
 {
   if (!path || !path[0]) {
     return nullptr;
   }
 
-  for (std::size_t index = 0; index < kEmbeddedReaSoundsAssetCount; ++index) {
-    const EmbeddedReaSoundsAsset* asset = kEmbeddedReaSoundsAssets[index];
+  for (std::size_t index = 0; index < kEmbeddedSplicerrAssetCount; ++index) {
+    const EmbeddedSplicerrAsset* asset = kEmbeddedSplicerrAssets[index];
     if (asset && std::strcmp(asset->path, path) == 0) {
       return asset;
     }
@@ -221,26 +221,26 @@ const EmbeddedReaSoundsAsset* GetEmbeddedReaSoundsAsset(const char* path)
   return nullptr;
 }
 
-const EmbeddedReaSoundsAsset* GetEmbeddedReaSoundsAsset(const std::string& path)
+const EmbeddedSplicerrAsset* GetEmbeddedSplicerrAsset(const std::string& path)
 {
-  return GetEmbeddedReaSoundsAsset(path.c_str());
+  return GetEmbeddedSplicerrAsset(path.c_str());
 }
 
-const EmbeddedReaSoundsAsset* GetEmbeddedReaSoundsIndexAsset()
+const EmbeddedSplicerrAsset* GetEmbeddedSplicerrIndexAsset()
 {
   return &${indexAsset.cppRecordName};
 }
 
-std::size_t GetEmbeddedReaSoundsAssetCount()
+std::size_t GetEmbeddedSplicerrAssetCount()
 {
-  return kEmbeddedReaSoundsAssetCount;
+  return kEmbeddedSplicerrAssetCount;
 }
 `
 
 await mkdir(path.dirname(outFile), { recursive: true })
 await writeFile(outFile, cppSource, 'utf8')
 
-console.log('Generated embedded ReaSounds asset bundle:')
+console.log('Generated embedded Splicerr asset bundle:')
 console.log(`  Out    : ${outFile}`)
 console.log(`  Input  : ${inputDir}`)
 console.log(`  Assets : ${assetRecords.length}`)

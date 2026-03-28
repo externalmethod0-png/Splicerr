@@ -1,7 +1,7 @@
 #define RWV_WITH_WEBVIEW2
 #include "predef.h"
 
-#include "reasounds_runtime_test.h"
+#include "splicerr_runtime_test.h"
 
 #include "api.h"
 #include "globals.h"
@@ -19,10 +19,10 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr const char* kRuntimeCommandFileName = "reasounds_runtime_test_command.txt";
-constexpr const char* kRuntimeDiagEnableFileName = "reasounds_runtime_diag.enable";
-constexpr const char* kRuntimeDiagFileName = "reasounds_runtime_diag.txt";
-constexpr const char* kRuntimeResultFileName = "reasounds_runtime_test_result.json";
+constexpr const char* kRuntimeCommandFileName = "splicerr_runtime_test_command.txt";
+constexpr const char* kRuntimeDiagEnableFileName = "splicerr_runtime_diag.enable";
+constexpr const char* kRuntimeDiagFileName = "splicerr_runtime_diag.txt";
+constexpr const char* kRuntimeResultFileName = "splicerr_runtime_test_result.json";
 constexpr DWORD kRuntimePollIntervalMs = 250;
 constexpr int kDefaultRuntimeTimeoutMs = 45000;
 
@@ -308,14 +308,14 @@ std::string BuildInjectedSmokeScript(const RuntimeCommandSpec& spec)
 
   return
     "(function(){"
-      "window.__reasoundsRuntimeTestState={status:'running',command:'smoke_search_save_insert',query:" + JsonString(spec.query) + "};"
+      "window.__splicerrRuntimeTestState={status:'running',command:'smoke_search_save_insert',query:" + JsonString(spec.query) + "};"
       "(async function(){"
         "try{"
-          "const result=await window.ReaSoundsTestApi.runSmoke(" + configJson + ");"
-          "window.__reasoundsRuntimeTestState={status:'success',result:result};"
+          "const result=await window.SplicerrTestApi.runSmoke(" + configJson + ");"
+          "window.__splicerrRuntimeTestState={status:'success',result:result};"
         "}catch(error){"
           "const detail=(error&&(error.stack||error.message))?(error.stack||error.message):String(error);"
-          "window.__reasoundsRuntimeTestState={status:'failure',error:detail};"
+          "window.__splicerrRuntimeTestState={status:'failure',error:detail};"
         "}"
       "})();"
       "return true;"
@@ -327,8 +327,8 @@ std::string BuildFrontendReadyScript()
   return
     "(function(){"
       "return {"
-        "hasBrowserPage:!!document.querySelector('[data-reasounds-page=\"browser\"]'),"
-        "hasTestApi:!!window.ReaSoundsTestApi,"
+        "hasBrowserPage:!!document.querySelector('[data-splicerr-page=\"browser\"]'),"
+        "hasTestApi:!!window.SplicerrTestApi,"
         "href:String(window.location && window.location.href || ''),"
         "pathname:String(window.location && window.location.pathname || ''),"
         "readyState:String(document.readyState || '')"
@@ -338,7 +338,7 @@ std::string BuildFrontendReadyScript()
 
 std::string BuildPollSmokeScript()
 {
-  return "(function(){ return window.__reasoundsRuntimeTestState || null; })();";
+  return "(function(){ return window.__splicerrRuntimeTestState || null; })();";
 }
 
 bool ExecuteScriptOnDefaultInstance(
@@ -780,7 +780,7 @@ void StartRuntimeSmokeIfReady()
 
   API_WEBVIEW_Navigate(
     "",
-    "{\"InstanceId\":\"wv_default\",\"ShowPanel\":\"always\",\"SetTitle\":\"ReaSounds\"}");
+    "{\"InstanceId\":\"wv_default\",\"ShowPanel\":\"always\",\"SetTitle\":\"Splicerr\"}");
 }
 
 void TickRuntimeSmokeCommand()
@@ -818,18 +818,18 @@ void TickRuntimeSmokeCommand()
 
 } // namespace
 
-void InitializeReaSoundsRuntimeTest()
+void InitializeSplicerrRuntimeTest()
 {
   g_runtimeHarness = RuntimeHarnessState{};
 }
 
-void ShutdownReaSoundsRuntimeTest()
+void ShutdownSplicerrRuntimeTest()
 {
   UpdateRuntimeDiagEnabled();
   WriteRuntimeDiagnostics();
 }
 
-void TickReaSoundsRuntimeTest()
+void TickSplicerrRuntimeTest()
 {
   UpdateRuntimeDiagEnabled();
   LoadRuntimeCommandIfNeeded();

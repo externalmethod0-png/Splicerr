@@ -47,11 +47,11 @@ static inline void frz_log_write_line(const char* s)
   const char* res = GetResourcePath ? GetResourcePath() : nullptr;
   std::string path;
 #ifdef _WIN32
-  path = (res && *res) ? (std::string(res) + "\\reasounds_log.txt")
-                       : std::string("reasounds_log.txt");
+  path = (res && *res) ? (std::string(res) + "\\splicerr_log.txt")
+                       : std::string("splicerr_log.txt");
 #else
-  path = (res && *res) ? (std::string(res) + "/reasounds_log.txt")
-                       : std::string("reasounds_log.txt");
+  path = (res && *res) ? (std::string(res) + "/splicerr_log.txt")
+                       : std::string("splicerr_log.txt");
 #endif
 
   FILE* f = nullptr;

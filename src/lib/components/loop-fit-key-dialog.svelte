@@ -21,7 +21,7 @@
         <Dialog.Header>
             <Dialog.Title>Choose Project Key</Dialog.Title>
             <Dialog.Description>
-                ReaSounds could not confidently detect the active project key from MIDI notes.
+                Splicerr could not confidently detect the active project key from MIDI notes.
             </Dialog.Description>
         </Dialog.Header>
 

@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This document is for the packaged ReaSounds Windows DLL bundle.
+This document is for the packaged Splicerr Windows DLL bundle.
 
 ## Native Host Layer
 
@@ -27,7 +27,7 @@ Direct runtime/frontend dependencies currently included in the build:
 
 - `soundtouchjs` 0.3.0, LGPL-2.1
 
-This dependency currently requires explicit legal review before commercial distribution of ReaSounds because the frontend bundle is embedded into a single DLL.
+This dependency currently requires explicit legal review before commercial distribution of Splicerr because the frontend bundle is embedded into a single DLL.
 
 ## Special Notice: Splicerr-Derived Product Surface
 
@@ -37,4 +37,4 @@ Commercial distribution should keep written permission from the original author 
 
 ## Microsoft Runtime Dependency
 
-ReaSounds requires the Microsoft Edge WebView2 Runtime installed on the end-user system. The runtime is not redistributed inside `reaper_reasounds.dll`.
+Splicerr requires the Microsoft Edge WebView2 Runtime installed on the end-user system. The runtime is not redistributed inside `reaper_splicerr.dll`.

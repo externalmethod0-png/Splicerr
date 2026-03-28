@@ -82,7 +82,7 @@ struct WebViewInstanceRecord {
   std::string titleOverride;      // per-instance title override (defaults kTitleBase)
   ShowPanelMode panelMode = ShowPanelMode::Unset;
   std::string lastUrl;
-  bool bridgeTrustedPage = false; // true only while the embedded ReaSounds page owns the webview
+  bool bridgeTrustedPage = false; // true only while the embedded Splicerr page owns the webview
   bool basicCtxMenu = false;      // if true -> only Dock/Undock + Close shown
   // Docking persistence per instance
   int  wantDockOnCreate = -1;     // -1 unknown, 0 undock, 1 dock

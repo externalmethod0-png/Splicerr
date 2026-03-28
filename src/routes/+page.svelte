@@ -28,8 +28,8 @@
     } from "$lib/shared/config.svelte"
     import type { AssetSortType } from "$lib/splice/types"
     import { loading } from "$lib/shared/loading.svelte"
-    import { installReaSoundsRuntimeBridge } from "$lib/shared/reasounds-runtime-bridge"
-    import { installReaSoundsTestApi } from "$lib/shared/reasounds-test-api"
+    import { installSplicerrRuntimeBridge } from "$lib/shared/splicerr-runtime-bridge"
+    import { installSplicerrTestApi } from "$lib/shared/splicerr-test-api"
     import {
         dataStore,
         storeCallbacks,
@@ -157,8 +157,8 @@
     //     )
 
     onMount(() => {
-        installReaSoundsRuntimeBridge()
-        installReaSoundsTestApi()
+        installSplicerrRuntimeBridge()
+        installSplicerrTestApi()
 
         const handleScroll = () => {
             if (
@@ -186,7 +186,7 @@
                 }
                 fetchAssets()
             } catch (error) {
-                console.error("Failed to initialize ReaSounds browser", error)
+                console.error("Failed to initialize Splicerr browser", error)
                 loading.fetchError =
                     error instanceof Error
                         ? error
@@ -200,7 +200,7 @@
     })
 </script>
 
-<main class="flex flex-col size-full" data-reasounds-page="browser">
+<main class="flex flex-col size-full" data-splicerr-page="browser">
     <div class="flex flex-col p-4 gap-4">
         <div class="flex gap-4 justify-between items-center">
             <SettingsDialog />

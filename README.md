@@ -1,10 +1,10 @@
-# ReaSounds
+# Splicerr
 
-ReaSounds is a native REAPER extension for Windows that embeds a Svelte/WebView UI into `reaper_reasounds.dll`. The current product surface is a Splice-style sample browser with preview playback, WAV render to project media, native drag-out, and optional loop fitting to project tempo/key.
+Splicerr is a native REAPER extension for Windows that embeds a Svelte/WebView UI into `reaper_splicerr.dll`. The current product surface is a Splice-style sample browser with preview playback, WAV render to project media, native drag-out, and optional loop fitting to project tempo/key.
 
 ## Current Product Surface
 
-- embedded single-file REAPER extension: `standalone-dist/UserPlugins/reaper_reasounds.dll`
+- embedded single-file REAPER extension: `standalone-dist/UserPlugins/reaper_splicerr.dll`
 - sample search and filtering UI
 - preview playback inside the extension
 - preview-to-WAV render into the active project media folder
@@ -26,12 +26,12 @@ npm run package:standalone
 
 `npm run package:standalone` produces:
 
-- `standalone-dist/UserPlugins/reaper_reasounds.dll`
+- `standalone-dist/UserPlugins/reaper_splicerr.dll`
 - `standalone-dist/INSTALL.md`
 - `standalone-dist/COMMERCIAL_RELEASE_READINESS.md`
 - `standalone-dist/THIRD_PARTY_NOTICES.md`
 
-The frontend assets are embedded directly into the DLL. No `ReaSoundsApp/` folder and no companion `WebView2Loader.dll` are required.
+The frontend assets are embedded directly into the DLL. No `SplicerrApp/` folder and no companion `WebView2Loader.dll` are required.
 
 ## Key Docs
 

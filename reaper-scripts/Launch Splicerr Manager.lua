@@ -58,19 +58,19 @@ if not navigate then
     join_path(bundled_plugins, "reaper_webview.dll"),
   }
 
-  reaper.ShowMessageBox(table.concat(message, "\n"), "ReaGit", 0)
+  reaper.ShowMessageBox(table.concat(message, "\n"), "Splicerr", 0)
   return
 end
 
 if not file_exists(bundled_index) then
   reaper.ShowMessageBox(
     table.concat({
-      "ReaGit bundle is incomplete.",
+      "Splicerr bundle is incomplete.",
       "",
       "Expected UI entry:",
       bundled_index,
     }, "\n"),
-    "ReaGit",
+    "Splicerr",
     0
   )
   return
@@ -78,7 +78,7 @@ end
 
 local options = [[{
   "InstanceId":"wv_reagit",
-  "SetTitle":"ReaGit",
+  "SetTitle":"Splicerr",
   "ShowPanel":"always"
 }]]
 

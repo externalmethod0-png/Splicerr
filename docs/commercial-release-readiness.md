@@ -2,7 +2,7 @@
 
 ## Current Verdict
 
-ReaSounds is build-ready, package-ready, and functionally far beyond a prototype, but it is **not yet safe to call commercially release-ready**.
+Splicerr is build-ready, package-ready, and functionally far beyond a prototype, but it is **not yet safe to call commercially release-ready**.
 
 ## What Is Ready
 
@@ -35,7 +35,7 @@ Without that, the code may work technically but the product surface is not comme
 
 ### 2. Loop-Fit DSP Uses `soundtouchjs` Under LGPL-2.1
 
-ReaSounds currently uses `soundtouchjs` for offline loop stretch/pitch processing. The dependency is LGPL-2.1, and the app bundle is embedded into a single DLL. That combination needs an explicit compliance strategy before commercial distribution.
+Splicerr currently uses `soundtouchjs` for offline loop stretch/pitch processing. The dependency is LGPL-2.1, and the app bundle is embedded into a single DLL. That combination needs an explicit compliance strategy before commercial distribution.
 
 Practical options:
 

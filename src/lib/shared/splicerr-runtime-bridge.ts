@@ -28,7 +28,7 @@ const frontendRuntime = {
     },
     async previewSample(sampleId: string) {
         const sampleAsset = findSampleAsset(sampleId)
-        if (!sampleAsset || !globalAudio.ref) {
+        if (!sampleAsset) {
             return false
         }
 
@@ -77,7 +77,7 @@ const frontendRuntime = {
     },
 }
 
-export function installReaSoundsRuntimeBridge() {
-    window.ReaSoundsRuntime = frontendRuntime
+export function installSplicerrRuntimeBridge() {
+    window.SplicerrRuntime = frontendRuntime
     return frontendRuntime
 }

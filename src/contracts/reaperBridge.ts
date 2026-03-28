@@ -67,7 +67,7 @@ function buildUnavailableWorkspaceSnapshot(projectRoots: string[]) {
     scannedRoots: projectRoots.length,
     totalProjectFiles: 0,
   }
-  snapshot.workspaceName = 'ReaGit project library'
+  snapshot.workspaceName = 'Splicerr project library'
   return snapshot
 }
 
@@ -172,7 +172,7 @@ export async function persistProjectRating(projectId: string, rating: number) {
 
 export function buildWorkspaceNotice(snapshot: WorkspaceSnapshot) {
   if (snapshot.bridgeMode.toLowerCase().includes('bridge unavailable')) {
-    return 'Native bridge is unavailable. ReaGit started without demo data, but workspace scanning is currently offline.'
+      return 'Native bridge is unavailable. Splicerr started without demo data, but workspace scanning is currently offline.'
   }
 
   const projectCount = snapshot.scanStats.currentProjectFiles

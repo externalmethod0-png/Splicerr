@@ -7,6 +7,7 @@ import { encode } from "node-wav"
 
 import { config, isSamplesDirValid } from "$lib/shared/config.svelte"
 import { getDescrambledSampleURL } from "./store.svelte"
+import { decodeSamplePreview } from "./preview-audio"
 import {
     getReaperApi,
     insertMediaFile,
@@ -84,14 +85,6 @@ async function ensureProjectMediaFileRegistered(absolutePath: string) {
     }
 }
 
-async function closeAudioContextSafely(audioContext: AudioContext) {
-    try {
-        await audioContext.close()
-    } catch (error) {
-        console.warn("Failed to close AudioContext cleanly", error)
-    }
-}
-
 async function closeFileSafely(file: { close: () => Promise<unknown> }) {
     try {
         await file.close()
@@ -126,41 +119,7 @@ async function absoluteSampleVariantPath(sampleAsset: SampleAsset, suffix = "") 
 
 async function decodePreviewToChannels(sampleAsset: SampleAsset) {
     const blobURL = await getDescrambledSampleURL(sampleAsset)
-    const response = await fetch(blobURL)
-    if (!response.ok) {
-        throw new Error(
-            `Sample preview request failed with status ${response.status}`,
-        )
-    }
-
-    const blob = await response.blob()
-    const buffer = await blob.arrayBuffer()
-    const audioContext = new AudioContext()
-
-    try {
-        const samples = await audioContext.decodeAudioData(buffer)
-        const channels: Float32Array[] = []
-
-        for (let i = 0; i < samples.numberOfChannels; i++) {
-            const channel = samples.getChannelData(i)
-            const trimSamples = config.cut_mp3_delay
-                ? Math.floor(samples.sampleRate * 0.012)
-                : 0
-            const start = trimSamples
-            const end =
-                (sampleAsset.duration / 1000) * samples.sampleRate + start
-            const safeEnd = Math.min(end, channel.length)
-
-            channels.push(channel.slice(start, safeEnd))
-        }
-
-        return {
-            channels,
-            sampleRate: samples.sampleRate,
-        }
-    } finally {
-        await closeAudioContextSafely(audioContext)
-    }
+    return await decodeSamplePreview(blobURL, sampleAsset)
 }
 
 export async function saveSample(sampleAsset: SampleAsset) {

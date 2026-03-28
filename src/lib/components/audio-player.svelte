@@ -37,24 +37,7 @@
 </script>
 
 <div class={cn("flex flex-col w-full", className)} {...restProps}>
-    <audio
-        bind:this={globalAudio.ref}
-        bind:paused={globalAudio.paused}
-        bind:currentTime={globalAudio.currentTime}
-        bind:duration={globalAudio.duration}
-        bind:volume={globalAudio.volume}
-        onloadstart={() => {
-            globalAudio.loading = true
-            // TODO: Move into list component
-        }}
-        oncanplaythrough={() => {
-            globalAudio.loading = false
-        }}
-        onerror={() => {
-            globalAudio.loading = false
-            globalAudio.paused = true
-        }}
-    ></audio>
+    <audio bind:this={globalAudio.ref}></audio>
     <input
         style="--progress: {globalAudio.progress() * 100 || 0}%"
         type="range"
@@ -62,12 +45,12 @@
         min={0}
         max={globalAudio.duration || 0}
         step="any"
-        bind:value={globalAudio.currentTime}
-        onclick={() =>
+        value={globalAudio.currentTime}
+        oninput={(event) =>
             void globalAudio
-                .resume()
+                .seek(Number((event.currentTarget as HTMLInputElement).value))
                 .catch((error) =>
-                    console.error("Failed to resume playback", error),
+                    console.error("Failed to seek playback", error),
                 )}
     />
     <div class="flex items-center justify-between py-2 px-4 gap-4">
@@ -186,7 +169,11 @@
                 min={0}
                 max={1}
                 step="any"
-                bind:value={globalAudio.volume}
+                value={globalAudio.volume}
+                oninput={(event) =>
+                    globalAudio.setVolume(
+                        Number((event.currentTarget as HTMLInputElement).value)
+                    )}
             />
         </div>
     </div>

@@ -1,10 +1,10 @@
-local get_state = reaper.REAGIT_GetPreviewAutorenderEnabled or reaper.API_REAGIT_GetPreviewAutorenderEnabled
-local toggle_state = reaper.REAGIT_TogglePreviewAutorender or reaper.API_REAGIT_TogglePreviewAutorender
+local get_state = reaper.REAGIT_GetProjectActiveTimerEnabled or reaper.API_REAGIT_GetProjectActiveTimerEnabled
+local toggle_state = reaper.REAGIT_ToggleProjectActiveTimer or reaper.API_REAGIT_ToggleProjectActiveTimer
 
 if not get_state or not toggle_state then
   reaper.ShowMessageBox(
-    "ReaGit preview autorender API is unavailable. Load the current reaper_react.dll build first.",
-    "ReaGit",
+    "Splicerr timer API is unavailable. Load the current reaper_splicerr build first.",
+    "Splicerr",
     0
   )
   return
@@ -13,8 +13,8 @@ end
 local next_state = toggle_state()
 if next_state < 0 then
   reaper.ShowMessageBox(
-    "ReaGit could not toggle preview autorender.",
-    "ReaGit",
+    "Splicerr could not toggle the active work timer.",
+    "Splicerr",
     0
   )
   return

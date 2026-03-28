@@ -4,8 +4,8 @@
 
 #include <string>
 
-std::string GetReaSoundsBridgeBootstrapScript();
-bool HandleReaSoundsBridgeRequestJson(
+std::string GetSplicerrBridgeBootstrapScript();
+bool HandleSplicerrBridgeRequestJson(
   const std::string& requestJson,
   std::string& responseJson,
   bool allowPrivilegedCalls);

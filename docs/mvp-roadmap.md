@@ -4,10 +4,10 @@
 
 The current intended Windows release scope is:
 
-- open the browser from REAPER via `ReaSounds: Open`
+- open the browser from REAPER via `Splicerr: Open`
 - search and browse samples
 - preview samples inside the extension
-- save previews as WAV into `Media/ReaSounds`
+- save previews as WAV into `Media/Splicerr`
 - drag samples into REAPER
 - insert saved samples into the current project
 - optionally fit loops to project tempo/key before save/drag/import

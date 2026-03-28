@@ -23,11 +23,11 @@
 // ==================== include Globals and helpers ====================
 
 #include "api.h"
-#include "embedded_reaper_react.h"
+#include "embedded_splicerr.h"
 #include "globals.h"   // extern-глобалы/прототипы
 #include "helpers.h"
 #include "reagit_backend.h"
-#include "reasounds_runtime_test.h"
+#include "splicerr_runtime_test.h"
 
 #include <algorithm>
 
@@ -918,7 +918,7 @@ void UpdateTitlesExtractAndApply(HWND hwnd)
       NSString* t = rec->webView.title; if (t) pageTitle = [t UTF8String];
     }
   #endif
-  if (rec && IsEmbeddedReaperReactUrl(rec->lastUrl)) {
+  if (rec && IsEmbeddedSplicerrUrl(rec->lastUrl)) {
     domain = kTitleBase;
     if (pageTitle == kTitleBase) pageTitle.clear();
   }
@@ -981,7 +981,7 @@ void UpdateTitlesExtractAndApply(HWND hwnd)
   SWELL_DEFINE_DIALOG_RESOURCE_BEGIN(
     IDD_WEBVIEW,
     WS_CAPTION|WS_THICKFRAME|WS_SYSMENU|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,
-    "ReaSounds",
+    "Splicerr",
     900, 600, 1.0
   )
     { "", -1, "customcontrol", WS_CHILD|WS_VISIBLE, 0, 0, 300, 200, 0 }
@@ -1450,7 +1450,7 @@ static INT_PTR WINAPI WebViewDlgProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       }
       return 0;
     case WM_TIMER:
-      // ReaSounds host does not use per-window timers in production.
+      // Splicerr host does not use per-window timers in production.
       return 0;
   }
   return 0;
@@ -1537,6 +1537,16 @@ static bool HookCommandProc(int cmd, int flag)
   return false;
 }
 
+static bool HookCommandProc2(KbdSectionInfo* sec, int cmd, int val, int val2, int relmode, HWND hwnd)
+{
+  (void)sec;
+  (void)val;
+  (void)val2;
+  (void)relmode;
+  (void)hwnd;
+  return HookCommandProc(cmd, 0);
+}
+
 static void HookPostCommandProc(int cmd, int /*flag*/)
 {
   NotifyPostCommand(cmd);
@@ -1551,37 +1561,66 @@ static bool Act_OpenDefault(int /*flag*/)
 
 // ============================ structures =============================
 struct CommandSpec {
-  const char* name;      // "FRZZ_REASOUNDS_OPEN"
-  const char* desc;      // "ReaSounds: Open"
+  const char* name;      // command_id token (must be A-Z, a-z, 0-9 only)
+  const char* legacyName; // old token kept for lookup on existing installs
+  const char* secondaryLegacyName; // older token kept for shortcut migration
+  const char* desc;      // "Splicerr: Open"
   CommandHandler handler;
+  bool isPrimary;
 };
 
 static const CommandSpec kCommandSpecs[] = {
-  { "FRZZ_REASOUNDS_OPEN", "ReaSounds: Open", &Act_OpenDefault },
+  { "SPLICERR", "FRZZSPLICERROPEN", "FRZZ_REASOUNDS_OPEN", "Splicerr: Open", &Act_OpenDefault, true },
 };
 
 // ============================== Registration blocks ==============================
 static void RegisterCommandId()
 {
-  plugin_register("hookcommand", (void*)HookCommandProc);
-  plugin_register("hookpostcommand", (void*)HookPostCommandProc);
+  if (!plugin_register("hookcommand", (void*)HookCommandProc))
+    LogRaw("Failed to register hookcommand");
+  if (!plugin_register("hookcommand2", (void*)HookCommandProc2))
+    LogRaw("Failed to register hookcommand2");
+  if (!plugin_register("hookpostcommand", (void*)HookPostCommandProc))
+    LogRaw("Failed to register hookpostcommand");
 
   for (const auto& spec : kCommandSpecs)
   {
-    int id = (int)(intptr_t)plugin_register("command_id", (void*)spec.name);
+    int id = 0;
+
+    if (spec.legacyName && *spec.legacyName)
+    {
+      id = (int)(intptr_t)plugin_register("command_id_lookup", (void*)spec.legacyName);
+      if (id)
+        LogF("Resolved legacy command token '%s' -> id=%d", spec.legacyName, id);
+    }
+
+    if (!id && spec.secondaryLegacyName && *spec.secondaryLegacyName)
+    {
+      id = (int)(intptr_t)plugin_register("command_id_lookup", (void*)spec.secondaryLegacyName);
+      if (id)
+        LogF("Resolved secondary legacy command token '%s' -> id=%d", spec.secondaryLegacyName, id);
+    }
+
+    if (!id)
+      id = (int)(intptr_t)plugin_register("command_id", (void*)spec.name);
+
     if (!id) { LogF("Failed to register command '%s'", spec.name); continue; }
 
     g_registered_commands[spec.name] = id;
     g_cmd_handlers[id] = spec.handler;
 
-    if (!strcmp(spec.name, "FRZZ_REASOUNDS_OPEN"))
+    if (spec.isPrimary)
       g_command_id = id;
 
     auto acc = std::make_unique<gaccel_register_t>();
     memset(&acc->accel, 0, sizeof(acc->accel));
     acc->accel.cmd = id;
     acc->desc = spec.desc;
-    plugin_register("gaccel", acc.get());
+    if (!plugin_register("gaccel", acc.get()))
+    {
+      LogF("Failed to register gaccel for '%s' id=%d", spec.name, id);
+      continue;
+    }
     g_gaccels.push_back(std::move(acc));
 
     LogF("Registered command '%s' id=%d", spec.name, id);
@@ -1590,15 +1629,22 @@ static void RegisterCommandId()
 
 static void UnregisterCommandId()
 {
-  plugin_register("hookcommand", (void*)NULL);
+  plugin_register("-hookcommand2", (void*)HookCommandProc2);
+  plugin_register("-hookcommand", (void*)HookCommandProc);
   plugin_register("-hookpostcommand", (void*)HookPostCommandProc);
-  plugin_register("gaccel", (void*)NULL);
+  for (const auto& acc : g_gaccels)
+  {
+    if (acc)
+      plugin_register("-gaccel", acc.get());
+  }
   for (const auto& pair : g_registered_commands)
   {
-      plugin_register("command_id", (void*)pair.first.c_str());
-      LogF("Unregistered command '%s'", pair.first.c_str());
+      LogF("Cleared command bookkeeping for '%s'", pair.first.c_str());
   }
   g_registered_commands.clear();
+  g_cmd_handlers.clear();
+  g_gaccels.clear();
+  g_command_id = 0;
 }
 
 // ============================== Entry ==============================
@@ -1896,7 +1942,7 @@ static INT_PTR CALLBACK RWVUrlDlgProc(HWND h, UINT m, WPARAM w, LPARAM l)
       HWND ctrls[] = { hLbl, hEdit, bCurrent, bLast, bNew, bCancel };
       for (HWND c : ctrls) if (c && font) SendMessageW(c, WM_SETFONT, (WPARAM)font, TRUE);
   LogF("[OpenURLDlgLayout] dlgW=%d editX=%d editW=%d pad=%d totalClientH=%d mode=%d", dlgW, editX, newEditW, pad, totalHClient, mode);
-      SetWindowTextW(h, L"ReaSounds: Open URL");
+      SetWindowTextW(h, L"Splicerr: Open URL");
       LogF("[OpenURLDlg] init haveActive=%d haveLast=%d liveCount=%d mode=%d", (int)haveActive,(int)haveLast,(int)liveIds.size(),mode);
       if (hEdit) SendMessageW(hEdit, EM_SETSEL, 0, -1);
       // Центрирование относительно главного окна REAPER
@@ -1975,7 +2021,7 @@ static bool Act_OpenUrlDialog(int /*flag*/)
     int mode=3; if(haveActive) mode=1; else if(haveLast) mode=2; else mode=3;
   NSRect rc = NSMakeRect(0,0,480,110);
     NSPanel* panel = [[NSPanel alloc] initWithContentRect:rc styleMask:(NSWindowStyleMaskTitled|NSWindowStyleMaskClosable) backing:NSBackingStoreBuffered defer:NO];
-    [panel setTitle:@"ReaSounds: Open URL"]; [panel setReleasedWhenClosed:NO]; [panel setLevel:NSModalPanelWindowLevel]; [panel setHidesOnDeactivate:NO];
+    [panel setTitle:@"Splicerr: Open URL"]; [panel setReleasedWhenClosed:NO]; [panel setLevel:NSModalPanelWindowLevel]; [panel setHidesOnDeactivate:NO];
   NSView* content = [panel contentView]; CGFloat pad=10;
   // Single row label + edit: label fixed width, edit expands
   CGFloat baseRowTop = rc.size.height - 42 + g_macOpenUrlRowShift; // unified baseline for edit

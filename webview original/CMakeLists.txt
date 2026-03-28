@@ -1,19 +1,23 @@
 cmake_minimum_required(VERSION 3.10)
-project(reaper_react)
+project(splicerr)
 
 include(CheckIncludeFile)
 include(CheckFunctionExists)
 
 set(SDK_PATH ${CMAKE_CURRENT_SOURCE_DIR}/sdk)
 set(WDL_PATH ${CMAKE_CURRENT_SOURCE_DIR}/WDL)
-set(REAPER_REACT_EMBED_CPP "${REAPER_REACT_EMBED_CPP}" CACHE FILEPATH "Generated embedded Reaper React app source")
+set(SPLICERR_EMBED_CPP "${SPLICERR_EMBED_CPP}" CACHE FILEPATH "Generated embedded Splicerr app source")
 
-if (NOT REAPER_REACT_EMBED_CPP)
-    set(REAPER_REACT_EMBED_CPP "${CMAKE_BINARY_DIR}/generated/embedded_reaper_react.cpp")
+if (NOT SPLICERR_EMBED_CPP AND REAPER_REACT_EMBED_CPP)
+    set(SPLICERR_EMBED_CPP "${REAPER_REACT_EMBED_CPP}")
 endif()
 
-if (NOT EXISTS "${REAPER_REACT_EMBED_CPP}")
-    message(FATAL_ERROR "Embedded Reaper React source not found: ${REAPER_REACT_EMBED_CPP}")
+if (NOT SPLICERR_EMBED_CPP)
+    set(SPLICERR_EMBED_CPP "${CMAKE_BINARY_DIR}/generated/embedded_splicerr.cpp")
+endif()
+
+if (NOT EXISTS "${SPLICERR_EMBED_CPP}")
+    message(FATAL_ERROR "Embedded Splicerr source not found: ${SPLICERR_EMBED_CPP}")
 endif()
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
@@ -22,10 +26,10 @@ include_directories(${WDL_PATH})
 include_directories(${WDL_PATH}/swell)
 
 set(SOURCES
-    ${REAPER_REACT_EMBED_CPP}
+    ${SPLICERR_EMBED_CPP}
     bridge.cpp
     reagit_backend.cpp
-    reasounds_runtime_test.cpp
+    splicerr_runtime_test.cpp
     main.mm
     api.mm
     helpers.mm
@@ -38,11 +42,11 @@ if (WIN32)
     list(APPEND SOURCES resources.rc)
 endif()
 
-add_library(reaper_react MODULE ${SOURCES})
-add_library(reaper_react_debug MODULE ${SOURCES})
-target_compile_features(reaper_react PRIVATE cxx_std_20)
-target_compile_features(reaper_react_debug PRIVATE cxx_std_20)
-target_compile_definitions(reaper_react_debug PRIVATE ENABLE_LOG)
+add_library(reaper_splicerr MODULE ${SOURCES})
+add_library(reaper_splicerr_debug MODULE ${SOURCES})
+target_compile_features(reaper_splicerr PRIVATE cxx_std_20)
+target_compile_features(reaper_splicerr_debug PRIVATE cxx_std_20)
+target_compile_definitions(reaper_splicerr_debug PRIVATE ENABLE_LOG)
 
 if(APPLE)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -58,17 +62,17 @@ if(APPLE)
     )
     add_custom_target(embed_res_mac ALL DEPENDS ${EMBED_OUT_H} ${EMBED_OUT_CPP})
     include_directories(${CMAKE_BINARY_DIR})
-    target_sources(reaper_react PRIVATE ${EMBED_OUT_CPP})
-    target_sources(reaper_react_debug PRIVATE ${EMBED_OUT_CPP})
-    add_dependencies(reaper_react embed_res_mac)
-    add_dependencies(reaper_react_debug embed_res_mac)
+    target_sources(reaper_splicerr PRIVATE ${EMBED_OUT_CPP})
+    target_sources(reaper_splicerr_debug PRIVATE ${EMBED_OUT_CPP})
+    add_dependencies(reaper_splicerr embed_res_mac)
+    add_dependencies(reaper_splicerr_debug embed_res_mac)
     set(SWELL_STUB ${CMAKE_SOURCE_DIR}/WDL/swell/swell-modstub.mm)
-    target_sources(reaper_react PRIVATE ${SWELL_STUB})
-    target_sources(reaper_react_debug PRIVATE ${SWELL_STUB})
-    target_compile_definitions(reaper_react PRIVATE SWELL_PROVIDED_BY_APP)
-    target_compile_definitions(reaper_react_debug PRIVATE SWELL_PROVIDED_BY_APP)
-    set_target_properties(reaper_react PROPERTIES
-        OUTPUT_NAME "reaper_reasounds"
+    target_sources(reaper_splicerr PRIVATE ${SWELL_STUB})
+    target_sources(reaper_splicerr_debug PRIVATE ${SWELL_STUB})
+    target_compile_definitions(reaper_splicerr PRIVATE SWELL_PROVIDED_BY_APP)
+    target_compile_definitions(reaper_splicerr_debug PRIVATE SWELL_PROVIDED_BY_APP)
+    set_target_properties(reaper_splicerr PROPERTIES
+        OUTPUT_NAME "reaper_splicerr"
         SUFFIX ".dylib"
         BUNDLE FALSE
         CXX_STANDARD 20
@@ -78,25 +82,27 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64")
     find_library(COCOA_LIBRARY Cocoa)
     find_library(WEBKIT_LIBRARY WebKit)
-    target_link_libraries(reaper_react ${COCOA_LIBRARY} ${WEBKIT_LIBRARY})
-    target_compile_definitions(reaper_react PRIVATE GA_PARENT=1)
-    target_compile_definitions(reaper_react PRIVATE GA_ROOT=2)
-    target_compile_definitions(reaper_react PRIVATE GA_ROOTOWNER=3)
+    target_link_libraries(reaper_splicerr ${COCOA_LIBRARY} ${WEBKIT_LIBRARY})
+    target_link_options(reaper_splicerr PRIVATE "LINKER:-exported_symbol,_ReaperPluginEntry")
+    target_compile_definitions(reaper_splicerr PRIVATE GA_PARENT=1)
+    target_compile_definitions(reaper_splicerr PRIVATE GA_ROOT=2)
+    target_compile_definitions(reaper_splicerr PRIVATE GA_ROOTOWNER=3)
 
-    set_target_properties(reaper_react_debug PROPERTIES
-        OUTPUT_NAME "reaper_reasounds_debug"
+    set_target_properties(reaper_splicerr_debug PROPERTIES
+        OUTPUT_NAME "reaper_splicerr_debug"
         SUFFIX ".dylib"
         BUNDLE FALSE
         CXX_STANDARD 20
         CXX_STANDARD_REQUIRED YES
         CXX_EXTENSIONS NO)
-    target_link_libraries(reaper_react_debug ${COCOA_LIBRARY} ${WEBKIT_LIBRARY})
-    target_compile_definitions(reaper_react_debug PRIVATE GA_PARENT=1)
-    target_compile_definitions(reaper_react_debug PRIVATE GA_ROOT=2)
-    target_compile_definitions(reaper_react_debug PRIVATE GA_ROOTOWNER=3)
+    target_link_libraries(reaper_splicerr_debug ${COCOA_LIBRARY} ${WEBKIT_LIBRARY})
+    target_link_options(reaper_splicerr_debug PRIVATE "LINKER:-exported_symbol,_ReaperPluginEntry")
+    target_compile_definitions(reaper_splicerr_debug PRIVATE GA_PARENT=1)
+    target_compile_definitions(reaper_splicerr_debug PRIVATE GA_ROOT=2)
+    target_compile_definitions(reaper_splicerr_debug PRIVATE GA_ROOTOWNER=3)
 elseif(WIN32)
-    set_target_properties(reaper_react PROPERTIES
-        OUTPUT_NAME "reaper_reasounds"
+    set_target_properties(reaper_splicerr PROPERTIES
+        OUTPUT_NAME "reaper_splicerr"
         SUFFIX ".dll"
         CXX_STANDARD 20
         CXX_STANDARD_REQUIRED YES
@@ -104,7 +110,7 @@ elseif(WIN32)
 
     include_directories(${CMAKE_CURRENT_SOURCE_DIR}/deps)
 
-    target_compile_definitions(reaper_react PRIVATE
+    target_compile_definitions(reaper_splicerr PRIVATE
         _WIN32_WINNT=0x0601
         NOMINMAX
         WIN32_LEAN_AND_MEAN
@@ -114,7 +120,7 @@ elseif(WIN32)
         UNICODE
         _UNICODE)
 
-    target_link_libraries(reaper_react
+    target_link_libraries(reaper_splicerr
         comctl32
         ole32
         version
@@ -143,15 +149,15 @@ elseif(WIN32)
     endif()
 
     message(STATUS "Using WebView2 static loader: ${WEBVIEW2_STATIC_LIB}")
-    target_link_libraries(reaper_react "${WEBVIEW2_STATIC_LIB}")
+    target_link_libraries(reaper_splicerr "${WEBVIEW2_STATIC_LIB}")
 
-    set_target_properties(reaper_react_debug PROPERTIES
-        OUTPUT_NAME "reaper_reasounds_debug"
+    set_target_properties(reaper_splicerr_debug PROPERTIES
+        OUTPUT_NAME "reaper_splicerr_debug"
         SUFFIX ".dll"
         CXX_STANDARD 20
         CXX_STANDARD_REQUIRED YES
         CXX_EXTENSIONS NO)
-    target_compile_definitions(reaper_react_debug PRIVATE
+    target_compile_definitions(reaper_splicerr_debug PRIVATE
         _WIN32_WINNT=0x0601
         NOMINMAX
         WIN32_LEAN_AND_MEAN
@@ -160,7 +166,7 @@ elseif(WIN32)
         _SILENCE_CXX20_U8PATH_DEPRECATION_WARNING
         UNICODE
         _UNICODE)
-    target_link_libraries(reaper_react_debug
+    target_link_libraries(reaper_splicerr_debug
         comctl32
         ole32
         version
@@ -173,9 +179,9 @@ elseif(WIN32)
         "${WEBVIEW2_STATIC_LIB}")
 endif()
 
-set_target_properties(reaper_react PROPERTIES
+set_target_properties(reaper_splicerr PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-set_target_properties(reaper_react_debug PROPERTIES
+set_target_properties(reaper_splicerr_debug PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

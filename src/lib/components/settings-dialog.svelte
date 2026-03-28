@@ -61,7 +61,7 @@
             <div class="flex flex-col gap-2">
                 <Label for="fileInput">Samples Directory</Label>
                 <p class="text-muted-foreground text-sm">
-                    This is where ReaSounds will place the Packs & Samples you
+                    This is where Splicerr will place the Packs & Samples you
                     download.
                 </p>
                 <div class="flex gap-2">
@@ -70,7 +70,7 @@
                         class={isSamplesDirValid()
                             ? ""
                             : "border-warn focus-visible:border-warn focus-visible:outline-warn"}
-                        placeholder="e.g. .../REAPER Media/ReaSounds"
+                        placeholder="e.g. .../REAPER Media/Splicerr"
                         bind:value={config.samples_dir}
                         oninput={saveConfig}
                     />

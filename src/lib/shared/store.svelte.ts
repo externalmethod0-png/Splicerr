@@ -12,6 +12,7 @@ import type {
     SortOrder,
     TagSummaryEntry,
 } from "$lib/splice/types"
+import { createPlayablePreviewBlobURL } from "./preview-audio"
 
 import { globalAudio } from "./audio.svelte"
 import { loading } from "./loading.svelte"
@@ -87,6 +88,7 @@ export const storeCallbacks = $state({
 
 let currentQueryIdentity = ""
 const inFlightDescrambles = new Map<string, Promise<string>>()
+const inFlightPlayablePreviews = new Map<string, Promise<string>>()
 
 export const fetchAssets = () => {
     const identityBeforeFetch = JSON.stringify(queryIdentity)
@@ -215,15 +217,60 @@ export async function getDescrambledSampleURL(sampleAsset: SampleAsset) {
     return await nextDescramble
 }
 
+export async function getPlayableSampleURL(sampleAsset: SampleAsset) {
+    const playableBlobKey = `${sampleAsset.uuid}:playable`
+    const existingBlobURL =
+        dataStore.descrambledSamples.get(playableBlobKey)
+    if (existingBlobURL) {
+        console.info("Reusing playable sample blob")
+        return existingBlobURL
+    }
+
+    const existingPreviewRender = inFlightPlayablePreviews.get(sampleAsset.uuid)
+    if (existingPreviewRender) {
+        console.info("Reusing in-flight playable sample render")
+        return await existingPreviewRender
+    }
+
+    const nextPreviewRender = (async () => {
+        const descrambledSampleUrl = await getDescrambledSampleURL(sampleAsset)
+        const playableBlobURL = await createPlayablePreviewBlobURL(
+            descrambledSampleUrl,
+            sampleAsset,
+        )
+
+        dataStore.descrambledSamples.set(playableBlobKey, playableBlobURL)
+
+        console.info("Created playable sample blob")
+        return playableBlobURL
+    })().finally(() => {
+        inFlightPlayablePreviews.delete(sampleAsset.uuid)
+    })
+
+    inFlightPlayablePreviews.set(sampleAsset.uuid, nextPreviewRender)
+    return await nextPreviewRender
+}
+
 export function freeDescrambledSample(uuid: string) {
     const existingBlobURL = dataStore.descrambledSamples.get(uuid)
-    if (!existingBlobURL) {
+    const existingPlayableBlobURL =
+        dataStore.descrambledSamples.get(`${uuid}:playable`)
+
+    if (!existingBlobURL && !existingPlayableBlobURL) {
         return false
     }
 
-    dataStore.descrambledSamples.delete(uuid)
-    window.URL.revokeObjectURL(existingBlobURL)
-    console.info("Freed descrambled sample")
+    if (existingBlobURL) {
+        dataStore.descrambledSamples.delete(uuid)
+        window.URL.revokeObjectURL(existingBlobURL)
+    }
+
+    if (existingPlayableBlobURL) {
+        dataStore.descrambledSamples.delete(`${uuid}:playable`)
+        window.URL.revokeObjectURL(existingPlayableBlobURL)
+    }
+
+    console.info("Freed sample preview blobs")
 
     return true
 }

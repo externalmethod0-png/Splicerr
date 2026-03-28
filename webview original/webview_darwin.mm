@@ -7,7 +7,7 @@
 
 #include "predef.h"
 #include "bridge.h"
-#include "embedded_reaper_react.h"
+#include "embedded_splicerr.h"
 #include "globals.h"
 #include "helpers.h"
 #include "webview.h"
@@ -31,14 +31,14 @@ static WebViewInstanceRecord* FindInstanceForMacWebView(WKWebView* wv);
 static WebViewInstanceRecord* FindInstanceForController(WKUserContentController* controller);
 static void PostBridgeResponseToMacWebView(WKWebView* wv, const std::string& responseJson);
 
-static void LoadReaSoundsOrNavigate(WKWebView* webView, const std::string& url)
+static void LoadSplicerrOrNavigate(WKWebView* webView, const std::string& url)
 {
   if (!webView) return;
 
-  if (IsEmbeddedReaperReactUrl(url))
+  if (IsEmbeddedSplicerrUrl(url))
   {
-    NSString* html = [NSString stringWithUTF8String:GetEmbeddedReaperReactHtml().c_str()];
-    NSURL* baseURL = [NSURL URLWithString:@"https://reasounds.local/"];
+    NSString* html = [NSString stringWithUTF8String:GetEmbeddedSplicerrHtml().c_str()];
+    NSURL* baseURL = [NSURL URLWithString:@"https://splicerr.local/"];
     if (html) [webView loadHTMLString:html baseURL:baseURL];
     return;
   }
@@ -69,16 +69,16 @@ static WebViewInstanceRecord* FindInstanceForController(WKUserContentController*
   return nullptr;
 }
 
-static bool IsTrustedReaSoundsDocumentUrl(const std::string& url)
+static bool IsTrustedSplicerrDocumentUrl(const std::string& url)
 {
-  return url.rfind("https://reasounds.local/", 0) == 0 ||
+  return url.rfind("https://splicerr.local/", 0) == 0 ||
     url == "about:blank" ||
-    IsEmbeddedReaperReactUrl(url);
+    IsEmbeddedSplicerrUrl(url);
 }
 
-static bool IsExplicitlyUntrustedReaSoundsDocumentUrl(const std::string& url)
+static bool IsExplicitlyUntrustedSplicerrDocumentUrl(const std::string& url)
 {
-  if (url.empty() || IsTrustedReaSoundsDocumentUrl(url))
+  if (url.empty() || IsTrustedSplicerrDocumentUrl(url))
   {
     return false;
   }
@@ -94,7 +94,7 @@ static bool IsExplicitlyUntrustedReaSoundsDocumentUrl(const std::string& url)
 static void SetBridgeTrustForTarget(WebViewInstanceRecord* rec, const std::string& target)
 {
   if (!rec) return;
-  rec->bridgeTrustedPage = IsEmbeddedReaperReactUrl(target);
+  rec->bridgeTrustedPage = IsEmbeddedSplicerrUrl(target);
 }
 
 static bool ResolveTrustedBridgeMessageSource(WebViewInstanceRecord* rec, NSString* sourceUrl)
@@ -108,13 +108,13 @@ static bool ResolveTrustedBridgeMessageSource(WebViewInstanceRecord* rec, NSStri
     return rec->bridgeTrustedPage;
   }
 
-  if (IsTrustedReaSoundsDocumentUrl(source))
+  if (IsTrustedSplicerrDocumentUrl(source))
   {
     rec->bridgeTrustedPage = true;
     return true;
   }
 
-  if (IsExplicitlyUntrustedReaSoundsDocumentUrl(source))
+  if (IsExplicitlyUntrustedSplicerrDocumentUrl(source))
   {
     rec->bridgeTrustedPage = false;
     return false;
@@ -131,7 +131,7 @@ static void PostBridgeResponseToMacWebView(WKWebView* wv, const std::string& res
   if (!payload) return;
 
   NSString* js = [NSString stringWithFormat:
-    @"window.dispatchEvent(new CustomEvent('reasounds-native-message', { detail: %@ }));",
+    @"window.dispatchEvent(new CustomEvent('splicerr-native-message', { detail: %@ }));",
     payload];
   [wv evaluateJavaScript:js completionHandler:nil];
 }
@@ -149,7 +149,7 @@ static void PostBridgeResponseToMacWebView(WKWebView* wv, const std::string& res
 {
   WebViewInstanceRecord* rec = FindInstanceForController(userContentController);
 
-  if ([message.name isEqualToString:@"reasoundsBridge"]) {
+  if ([message.name isEqualToString:@"splicerrBridge"]) {
     NSString* requestJsonString = nil;
 
     if ([message.body isKindOfClass:[NSString class]]) {
@@ -167,7 +167,7 @@ static void PostBridgeResponseToMacWebView(WKWebView* wv, const std::string& res
     NSString* sourceUrl = message.frameInfo.request.URL.absoluteString;
     const bool allowPrivilegedCalls = ResolveTrustedBridgeMessageSource(rec, sourceUrl);
     std::string responseJson;
-    if (HandleReaSoundsBridgeRequestJson([requestJsonString UTF8String], responseJson, allowPrivilegedCalls) && !responseJson.empty()) {
+    if (HandleSplicerrBridgeRequestJson([requestJsonString UTF8String], responseJson, allowPrivilegedCalls) && !responseJson.empty()) {
       PostBridgeResponseToMacWebView(rec ? rec->webView : nil, responseJson);
     }
     return;
@@ -190,7 +190,7 @@ void StartWebView(HWND hwnd, const std::string& initial_url)
   if (!hwnd) return;
   s_hostHwnd = hwnd;
   std::string activeId = g_instanceId.empty()?std::string("wv_default"):g_instanceId;
-  std::string initialTarget = initial_url.empty() ? std::string(GetEmbeddedReaperReactUrl()) : initial_url;
+  std::string initialTarget = initial_url.empty() ? std::string(GetEmbeddedSplicerrUrl()) : initial_url;
 
   NSView* host = (NSView*)hwnd;
   if (!host) return;
@@ -221,7 +221,7 @@ void StartWebView(HWND hwnd, const std::string& initial_url)
                                             injectionTime:WKUserScriptInjectionTimeAtDocumentStart
                                          forMainFrameOnly:NO];
   NSString* bridgeBootstrap =
-    [NSString stringWithUTF8String:GetReaSoundsBridgeBootstrapScript().c_str()];
+    [NSString stringWithUTF8String:GetSplicerrBridgeBootstrapScript().c_str()];
   WKUserScript* bridgeScript = [[WKUserScript alloc] initWithSource:bridgeBootstrap
                                                      injectionTime:WKUserScriptInjectionTimeAtDocumentStart
                                                   forMainFrameOnly:NO];
@@ -230,7 +230,7 @@ void StartWebView(HWND hwnd, const std::string& initial_url)
 
   if (!g_delegate) g_delegate = [[FRZWebViewDelegate alloc] init];
   [ucc addScriptMessageHandler:g_delegate name:@"frzCtx"];
-  [ucc addScriptMessageHandler:g_delegate name:@"reasoundsBridge"];
+  [ucc addScriptMessageHandler:g_delegate name:@"splicerrBridge"];
 
   // Создаём и вставляем WKWebView
   WKWebView* localWV = [[WKWebView alloc] initWithFrame:[host bounds] configuration:cfg];
@@ -250,7 +250,7 @@ void StartWebView(HWND hwnd, const std::string& initial_url)
   }
 
   // Навигация
-  LoadReaSoundsOrNavigate(localWV, initialTarget);
+  LoadSplicerrOrNavigate(localWV, initialTarget);
 
   UpdateTitlesExtractAndApply(hwnd);
 
@@ -410,7 +410,7 @@ void NavigateExisting(const std::string& url)
   std::string activeId = g_instanceId.empty()?std::string("wv_default"):g_instanceId;
   WebViewInstanceRecord* rec = GetInstanceById(activeId);
   if (!rec || !rec->webView) return;
-  const std::string target = url.empty() ? std::string(GetEmbeddedReaperReactUrl()) : url;
+  const std::string target = url.empty() ? std::string(GetEmbeddedSplicerrUrl()) : url;
   SetBridgeTrustForTarget(rec, target);
   LoadReaperReactOrNavigate(rec->webView, target);
 }
@@ -419,7 +419,7 @@ void NavigateExistingInstance(const std::string& instanceId, const std::string& 
 {
   WebViewInstanceRecord* rec = GetInstanceById(instanceId);
   if (!rec || !rec->webView) return;
-  const std::string target = url.empty() ? std::string(GetEmbeddedReaperReactUrl()) : url;
+  const std::string target = url.empty() ? std::string(GetEmbeddedSplicerrUrl()) : url;
   rec->lastUrl = target;
   SetBridgeTrustForTarget(rec, target);
   LoadReaperReactOrNavigate(rec->webView, target);

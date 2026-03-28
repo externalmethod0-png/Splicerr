@@ -8,17 +8,16 @@ import {
     DEFAULT_SORT,
     dataStore,
     fetchAssets,
-    getDescrambledSampleURL,
     queryStore,
 } from "./store.svelte"
 import { insertMediaFile } from "../../shims/native-bridge"
 
-export interface ReaSoundsSmokeOptions {
+export interface SplicerrSmokeOptions {
     query?: string
     timeoutMs?: number
 }
 
-export interface ReaSoundsSmokeResult {
+export interface SplicerrSmokeResult {
     previewError: string | null
     previewOk: boolean
     projectSamplesDir: string | null
@@ -30,7 +29,7 @@ export interface ReaSoundsSmokeResult {
     totalRecords: number
 }
 
-const BROWSER_PAGE_SELECTOR = '[data-reasounds-page="browser"]'
+const BROWSER_PAGE_SELECTOR = '[data-splicerr-page="browser"]'
 
 function sleep(ms: number) {
     return new Promise<void>((resolve) => window.setTimeout(resolve, ms))
@@ -55,8 +54,8 @@ function describeError(error: unknown) {
 function setSmokeStep(step: string, detail?: Record<string, unknown>) {
     const runtimeState =
         (window as Window & {
-            __reasoundsRuntimeTestState?: Record<string, unknown>
-        }).__reasoundsRuntimeTestState
+            __splicerrRuntimeTestState?: Record<string, unknown>
+        }).__splicerrRuntimeTestState
 
     if (!runtimeState || typeof runtimeState != "object") {
         return
@@ -141,23 +140,23 @@ async function waitForFirstSample(timeoutMs: number) {
 }
 
 async function previewSample(sampleAsset: SampleAsset, timeoutMs: number) {
-    const previewUrl = await withTimeout(
-        "preview descramble",
-        getDescrambledSampleURL(sampleAsset),
+    await withTimeout(
+        "preview playback",
+        globalAudio.playSampleAsset(sampleAsset),
         Math.min(timeoutMs, 15_000),
     )
+    await waitFor(
+        "preview start",
+        () => (!globalAudio.paused ? true : null),
+        Math.min(timeoutMs, 5_000),
+    )
 
-    globalAudio.currentAsset = sampleAsset
-    if (globalAudio.ref) {
-        globalAudio.ref.src = previewUrl
-    }
-
-    return previewUrl
+    return sampleAsset.uuid
 }
 
-async function runSmoke(options: ReaSoundsSmokeOptions = {}) {
+async function runSmoke(options: SplicerrSmokeOptions = {}) {
     if (!hasBrowserPage()) {
-        throw new Error("ReaSounds browser page is not mounted")
+        throw new Error("Splicerr browser page is not mounted")
     }
 
     const timeoutMs = Math.max(2_000, options.timeoutMs ?? 45_000)
@@ -243,7 +242,7 @@ async function runSmoke(options: ReaSoundsSmokeOptions = {}) {
         sampleUuid: sampleAsset.uuid,
         savedPath,
         totalRecords: dataStore.total_records,
-    } satisfies ReaSoundsSmokeResult
+    } satisfies SplicerrSmokeResult
 }
 
 const testApi = {
@@ -261,7 +260,7 @@ const testApi = {
     runSmoke,
 }
 
-export function installReaSoundsTestApi() {
-    window.ReaSoundsTestApi = testApi
+export function installSplicerrTestApi() {
+    window.SplicerrTestApi = testApi
     return testApi
 }

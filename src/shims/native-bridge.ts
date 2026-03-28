@@ -1,8 +1,8 @@
 import type {
-    ReaSoundsBridgeRuntime,
-    ReaSoundsNativeFileStat,
-    ReaSoundsNativeHttpResponse,
-    ReaSoundsLoopFitContext,
+    SplicerrBridgeRuntime,
+    SplicerrNativeFileStat,
+    SplicerrNativeHttpResponse,
+    SplicerrLoopFitContext,
 } from "../types/reaper-bridge"
 
 const memoryFiles = new Map<string, Uint8Array>()
@@ -12,7 +12,7 @@ const MAX_NATIVE_HTTP_CONCURRENCY = 1
 
 let nativeHttpActiveCount = 0
 
-export function getReaperApi(): ReaSoundsBridgeRuntime | undefined {
+export function getReaperApi(): SplicerrBridgeRuntime | undefined {
     return window.ReaperAPI
 }
 
@@ -24,18 +24,18 @@ export async function waitForReaperApiAvailability(timeoutMs = 10000) {
 
     const browserWindow = window as Window & {
         chrome?: { webview?: unknown }
-        webkit?: { messageHandlers?: { reasoundsBridge?: unknown } }
+        webkit?: { messageHandlers?: { splicerrBridge?: unknown } }
     }
 
     const hasNativeTransport =
         Boolean(browserWindow.chrome?.webview) ||
-        Boolean(browserWindow.webkit?.messageHandlers?.reasoundsBridge)
+        Boolean(browserWindow.webkit?.messageHandlers?.splicerrBridge)
 
     if (!hasNativeTransport) {
         return undefined
     }
 
-    return await new Promise<ReaSoundsBridgeRuntime | undefined>((resolve) => {
+    return await new Promise<SplicerrBridgeRuntime | undefined>((resolve) => {
         let settled = false
 
         const cleanup = () => {
@@ -116,16 +116,16 @@ export async function getProjectMediaDirectory() {
     try {
         const projectPath = await api?.GetProjectPath?.()
         if (projectPath) {
-            return joinWindowsPath(dirname(projectPath), "Media", "ReaSounds")
+            return joinWindowsPath(dirname(projectPath), "Media", "Splicerr")
         }
     } catch (error) {
         console.warn("Failed to derive project media directory from project path", error)
     }
 
-    return "C:\\ReaSounds"
+    return "C:\\Splicerr"
 }
 
-export async function getLoopFitContext(): Promise<ReaSoundsLoopFitContext | null> {
+export async function getLoopFitContext(): Promise<SplicerrLoopFitContext | null> {
     const api = await waitForReaperApiAvailability()
     if (!api?.GetLoopFitContext) {
         return null
@@ -135,11 +135,11 @@ export async function getLoopFitContext(): Promise<ReaSoundsLoopFitContext | nul
 }
 
 export async function getAppConfigDirectory() {
-    return joinWindowsPath(await getProjectMediaDirectory(), ".reasounds-config")
+    return joinWindowsPath(await getProjectMediaDirectory(), ".splicerr-config")
 }
 
 export async function getAppCacheDirectory() {
-    return joinWindowsPath(await getProjectMediaDirectory(), ".reasounds-cache")
+    return joinWindowsPath(await getProjectMediaDirectory(), ".splicerr-cache")
 }
 
 export function encodeBase64(data: Uint8Array) {
@@ -248,7 +248,7 @@ export async function httpRequest(
                       ? init.body.toString()
                       : undefined
 
-            const nativeResponse: ReaSoundsNativeHttpResponse =
+            const nativeResponse: SplicerrNativeHttpResponse =
                 await nativeHttpRequest({
                     body: requestBody,
                     headers: normalizeRequestHeaders(init.headers),
@@ -306,7 +306,7 @@ export async function fileReadText(path: string) {
         return await api.FileReadText(path)
     }
 
-    return localStorage.getItem(`reasounds:text:${path}`) ?? ""
+    return localStorage.getItem(`splicerr:text:${path}`) ?? ""
 }
 
 export async function fileWriteBinary(path: string, data: Uint8Array) {
@@ -326,12 +326,12 @@ export async function fileWriteText(path: string, text: string) {
         return await api.FileWriteText(path, text)
     }
 
-    localStorage.setItem(`reasounds:text:${path}`, text)
+    localStorage.setItem(`splicerr:text:${path}`, text)
     memoryDirectories.add(dirname(path))
     return true
 }
 
-export async function fileStat(path: string): Promise<ReaSoundsNativeFileStat> {
+export async function fileStat(path: string): Promise<SplicerrNativeFileStat> {
     const api = getReaperApi()
     if (api?.FileStat) {
         return await api.FileStat(path)

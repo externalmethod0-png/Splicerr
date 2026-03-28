@@ -1,7 +1,7 @@
 import type { WorkspaceSnapshot } from '../domain/types'
 
 export const workspaceSnapshot: WorkspaceSnapshot = {
-  workspaceName: 'ReaGit / ReaManager Hybrid',
+  workspaceName: 'Splicerr / REAPER Hybrid',
   bridgeMode: 'Embedded WebView shell',
   projectRoots: [],
   previewQueueDepth: 0,

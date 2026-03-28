@@ -1,19 +1,19 @@
-﻿import { startTransition, useDeferredValue, useEffect, useMemo, useState } from 'react'
-import './reasounds-theme.css'
-import './ReaSoundsApp.css'
+import { startTransition, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import './splicerr-theme.css'
+import './SplicerrApp.css'
 
 type CapabilityStatus = 'available' | 'planned'
 type BrowserDataMode = 'browser-preview' | 'native-shell' | 'native-search'
 type SampleSortMode = 'relevance' | 'bpm-asc' | 'bpm-desc' | 'duration-asc' | 'duration-desc' | 'pack'
 
-interface ReaSoundsCapability {
+interface SplicerrCapability {
   detail: string
   id: string
   label: string
   status: CapabilityStatus
 }
 
-interface ReaSoundsSample {
+interface SplicerrSample {
   accent: string
   bpm: number
   category: string
@@ -27,19 +27,19 @@ interface ReaSoundsSample {
   waveform: number[]
 }
 
-interface ReaSoundsSnapshot {
+interface SplicerrSnapshot {
   bridgeMode: string
-  capabilities: ReaSoundsCapability[]
+  capabilities: SplicerrCapability[]
   dataMode: BrowserDataMode
   notice: string
   projectMediaDirectory: string
   projectPath: string
-  samples: ReaSoundsSample[]
+  samples: SplicerrSample[]
 }
 
-interface ReaSoundsApi {
+interface SplicerrApi {
   GetProjectPath?: () => Promise<string>
-  GetSoundBrowserSnapshot?: () => Promise<Partial<ReaSoundsSnapshot>>
+  GetSoundBrowserSnapshot?: () => Promise<Partial<SplicerrSnapshot>>
   InsertSampleIntoProject?: (sampleId: string) => Promise<boolean>
   PreviewSample?: (sampleId: string) => Promise<boolean>
   SaveSampleToProjectMedia?: (sampleId: string) => Promise<string>
@@ -47,9 +47,9 @@ interface ReaSoundsApi {
   StopSamplePreview?: () => Promise<boolean>
 }
 
-const fallbackCapabilities: ReaSoundsCapability[] = [
+const fallbackCapabilities: SplicerrCapability[] = [
   {
-    detail: 'Reads the current REAPER project path and resolves a Media/ReaSounds target folder when the native host is present.',
+    detail: 'Reads the current REAPER project path and resolves a Media/Splicerr target folder when the native host is present.',
     id: 'project-context',
     label: 'Project context',
     status: 'available',
@@ -79,7 +79,7 @@ const fallbackCapabilities: ReaSoundsCapability[] = [
     status: 'planned',
   },
   {
-    detail: 'Inserts the rendered file on the arrange timeline and keeps it inside Media/ReaSounds.',
+    detail: 'Inserts the rendered file on the arrange timeline and keeps it inside Media/Splicerr.',
     id: 'arrange-insert',
     label: 'Arrange insert',
     status: 'planned',
@@ -105,7 +105,7 @@ function makeSample(
   tags: string[],
   accent: string,
   seed: number,
-): ReaSoundsSample {
+): SplicerrSample {
   return {
     accent,
     bpm,
@@ -121,7 +121,7 @@ function makeSample(
   }
 }
 
-const referenceSamples: ReaSoundsSample[] = [
+const referenceSamples: SplicerrSample[] = [
   makeSample('rs-001', 'Afterglow Vox Chop', 'Magnetic Pop Cuts', 'Vocal', 124, 'A min', 1960, ['airy', 'female', 'hook'], '#ef7f39', 3),
   makeSample('rs-002', 'Dustline Kick 02', 'Warehouse Drums', 'One-shot', 128, 'N/A', 420, ['punchy', 'analog', 'drum'], '#d7572b', 6),
   makeSample('rs-003', 'North Harbor Bass Run', 'City Motion', 'Loop', 130, 'F min', 3180, ['bass', 'rolling', 'club'], '#ffb347', 9),
@@ -136,8 +136,8 @@ const referenceSamples: ReaSoundsSample[] = [
   makeSample('rs-012', 'Latch Clap Layer', 'Street Engine', 'One-shot', 100, 'N/A', 380, ['clap', 'layer', 'dry'], '#ff9d5c', 36),
 ]
 
-function getReaSoundsApi() {
-  return (window as Window & { ReaperAPI?: ReaSoundsApi }).ReaperAPI
+function getSplicerrApi() {
+  return (window as Window & { ReaperAPI?: SplicerrApi }).ReaperAPI
 }
 
 function getErrorMessage(error: unknown) {
@@ -151,19 +151,19 @@ function formatDuration(durationMs: number) {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`
 }
 
-function hasAvailableCapability(snapshot: ReaSoundsSnapshot, capabilityId: string) {
+function hasAvailableCapability(snapshot: SplicerrSnapshot, capabilityId: string) {
   return snapshot.capabilities.some(
     (capability) => capability.id === capabilityId && capability.status === 'available',
   )
 }
 
-function createFallbackSnapshot(projectPath = ''): ReaSoundsSnapshot {
+function createFallbackSnapshot(projectPath = ''): SplicerrSnapshot {
   const projectMediaDirectory = projectPath
-    ? `${projectPath.replace(/[\\/][^\\/]+$/, '')}\\Media\\ReaSounds`
+    ? `${projectPath.replace(/[\\/][^\\/]+$/, '')}\\Media\\Splicerr`
     : ''
 
   return {
-    bridgeMode: projectPath ? 'Embedded ReaSounds host (fallback catalog)' : 'Browser preview shell',
+    bridgeMode: projectPath ? 'Embedded Splicerr host (fallback catalog)' : 'Browser preview shell',
     capabilities: fallbackCapabilities,
     dataMode: projectPath ? 'native-shell' : 'browser-preview',
     notice: projectPath
@@ -175,7 +175,7 @@ function createFallbackSnapshot(projectPath = ''): ReaSoundsSnapshot {
   }
 }
 
-function mergeSnapshot(nativeSnapshot: Partial<ReaSoundsSnapshot> | null | undefined) {
+function mergeSnapshot(nativeSnapshot: Partial<SplicerrSnapshot> | null | undefined) {
   const base = createFallbackSnapshot(nativeSnapshot?.projectPath ?? '')
   if (!nativeSnapshot) {
     return base
@@ -193,12 +193,12 @@ function mergeSnapshot(nativeSnapshot: Partial<ReaSoundsSnapshot> | null | undef
       ? `${nativeSnapshot.notice ?? base.notice} Showing the local reference catalog until the native search pipeline is connected.`
       : nativeSnapshot.notice ?? base.notice,
     samples: usingReferenceCatalog ? base.samples : nativeSamples,
-  } satisfies ReaSoundsSnapshot
+  } satisfies SplicerrSnapshot
 }
 
-export default function ReaSoundsApp() {
-  const [snapshot, setSnapshot] = useState<ReaSoundsSnapshot>(createFallbackSnapshot())
-  const [notice, setNotice] = useState('Bootstrapping ReaSounds browser shell...')
+export default function SplicerrApp() {
+  const [snapshot, setSnapshot] = useState<SplicerrSnapshot>(createFallbackSnapshot())
+  const [notice, setNotice] = useState('Bootstrapping Splicerr browser shell...')
   const [isLoading, setIsLoading] = useState(true)
   const [busyAction, setBusyAction] = useState('')
   const [searchInput, setSearchInput] = useState('')
@@ -211,7 +211,7 @@ export default function ReaSoundsApp() {
 
   async function refreshSnapshot() {
     setIsLoading(true)
-    const api = getReaSoundsApi()
+    const api = getSplicerrApi()
 
     try {
       if (api?.GetSoundBrowserSnapshot) {
@@ -349,13 +349,13 @@ export default function ReaSoundsApp() {
   ).length
 
   return (
-    <div className="reasounds-shell">
+    <div className="splicerr-shell">
       <header className="hero panel">
         <div className="hero__copy">
-          <p className="hero__eyebrow">ReaSounds</p>
+          <p className="hero__eyebrow">Splicerr</p>
           <h1>Splicerr-style sample browser, re-hosted as a native REAPER WebView extension.</h1>
           <p className="hero__summary">
-            This build already runs on the local `ReaGit` host architecture. The current slice is the real shell,
+            This build already runs on the local `Splicerr` host architecture. The current slice is the real shell,
             packaging and bridge contract layer; the Splice search, preview decode, WAV render and drag pipeline are
             explicitly marked as planned until the backend lands.
           </p>
@@ -387,7 +387,7 @@ export default function ReaSoundsApp() {
         </div>
         <div>
           <span className="context-strip__label">Target media</span>
-          <strong>{snapshot.projectMediaDirectory || 'Media/ReaSounds pending project context'}</strong>
+          <strong>{snapshot.projectMediaDirectory || 'Media/Splicerr pending project context'}</strong>
         </div>
         <button className="quiet-button" onClick={() => void refreshSnapshot()} disabled={isLoading}>
           {isLoading ? 'Refreshing...' : 'Refresh bridge'}
@@ -578,7 +578,7 @@ export default function ReaSoundsApp() {
                   onClick={() =>
                     void runBridgeAction(
                       'Preview sample',
-                      canPreview ? () => getReaSoundsApi()?.PreviewSample?.(selectedSample.id) ?? Promise.resolve(false) : undefined,
+                      canPreview ? () => getSplicerrApi()?.PreviewSample?.(selectedSample.id) ?? Promise.resolve(false) : undefined,
                       () => `Preview started for ${selectedSample.name}.`,
                     )
                   }
@@ -591,7 +591,7 @@ export default function ReaSoundsApp() {
                   onClick={() =>
                     void runBridgeAction(
                       'Render WAV',
-                      canSaveWav ? () => getReaSoundsApi()?.SaveSampleToProjectMedia?.(selectedSample.id) ?? Promise.resolve('') : undefined,
+                      canSaveWav ? () => getSplicerrApi()?.SaveSampleToProjectMedia?.(selectedSample.id) ?? Promise.resolve('') : undefined,
                       (result) => `Rendered ${selectedSample.name} to ${String(result)}.`,
                     )
                   }
@@ -604,7 +604,7 @@ export default function ReaSoundsApp() {
                   onClick={() =>
                     void runBridgeAction(
                       'Insert in arrange',
-                      canInsert ? () => getReaSoundsApi()?.InsertSampleIntoProject?.(selectedSample.id) ?? Promise.resolve(false) : undefined,
+                      canInsert ? () => getSplicerrApi()?.InsertSampleIntoProject?.(selectedSample.id) ?? Promise.resolve(false) : undefined,
                       () => `${selectedSample.name} was inserted on the arrange timeline.`,
                     )
                   }
@@ -617,7 +617,7 @@ export default function ReaSoundsApp() {
                   onClick={() =>
                     void runBridgeAction(
                       'Start drag',
-                      canDrag ? () => getReaSoundsApi()?.StartSampleDrag?.(selectedSample.id) ?? Promise.resolve(false) : undefined,
+                      canDrag ? () => getSplicerrApi()?.StartSampleDrag?.(selectedSample.id) ?? Promise.resolve(false) : undefined,
                       () => `Native drag started for ${selectedSample.name}.`,
                     )
                   }

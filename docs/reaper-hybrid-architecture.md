@@ -1,8 +1,8 @@
-# ReaSounds Architecture
+# Splicerr Architecture
 
 ## Runtime Topology
 
-ReaSounds is split into two layers:
+Splicerr is split into two layers:
 
 - native REAPER extension host in C++
 - embedded Svelte/WebView frontend bundled into the same DLL
@@ -29,7 +29,7 @@ The frontend is responsible for:
 1. The frontend requests sample metadata from Splice.
 2. The preview asset is downloaded and descrambled.
 3. The preview is decoded to PCM.
-4. ReaSounds renders a WAV file into `Media/ReaSounds` for the active project.
+4. Splicerr renders a WAV file into `Media/Splicerr` for the active project.
 5. If loop-fit mode is enabled and the asset is a loop:
    - project tempo is read from REAPER
    - project key is inferred from MIDI notes
@@ -54,11 +54,11 @@ Important runtime bridge calls:
 
 ## Packaging Model
 
-- frontend assets are embedded directly into `reaper_reasounds.dll`
+- frontend assets are embedded directly into `reaper_splicerr.dll`
 - the WebView2 loader is statically linked
-- the bundle does not need `ReaSoundsApp/`
+- the bundle does not need `SplicerrApp/`
 - the bundle still requires the Microsoft Edge WebView2 Runtime installed on the system
 
 ## Product Boundaries
 
-This repo now ships the actual ReaSounds product surface. Legacy ReaGit project-library logic still exists in vendored host sources, but it is not the intended product surface for `reaper_reasounds.dll`.
+This repo now ships the actual Splicerr product surface. Legacy ReaGit project-library logic still exists in vendored host sources, but it is not the intended product surface for `reaper_splicerr.dll`.

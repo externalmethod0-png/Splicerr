@@ -16,7 +16,7 @@ type BridgeWindow = Window & {
   }
   webkit?: {
     messageHandlers?: {
-      reasoundsBridge?: {
+      splicerrBridge?: {
         postMessage?: (message: unknown) => void
       }
     }
@@ -55,8 +55,8 @@ function hasWebkitBridgeTransport() {
     return Boolean(
       bridgeWindow.webkit &&
       bridgeWindow.webkit.messageHandlers &&
-      bridgeWindow.webkit.messageHandlers.reasoundsBridge &&
-      typeof bridgeWindow.webkit.messageHandlers.reasoundsBridge.postMessage === 'function',
+      bridgeWindow.webkit.messageHandlers.splicerrBridge &&
+      typeof bridgeWindow.webkit.messageHandlers.splicerrBridge.postMessage === 'function',
     )
   } catch {
     return false

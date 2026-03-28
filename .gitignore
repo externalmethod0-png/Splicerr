@@ -17,6 +17,8 @@ release
 testenv/reaper_run_*
 testenv/reaper-bin/
 testenv/projects/Media/
+testenv/
+splicerr_log.txt
 reasounds_log.txt
 *.zip
 vendor-splicerr

@@ -5,7 +5,7 @@
 
 #define RWV_WITH_WEBVIEW2 1
 #include "predef.h"
-#include "embedded_reaper_react.h"
+#include "embedded_splicerr.h"
 #include "globals.h"
 #include "helpers.h"
 #include "log.h"
@@ -14,9 +14,9 @@ REAPER_PLUGIN_HINSTANCE g_hInst = nullptr;
 HWND   g_hwndParent = nullptr;
 int    g_command_id = 0;
 
-const char* kDockIdent  = "reasounds";
-const char* kDefaultURL = "reasounds://app";
-const char* kTitleBase  = "ReaSounds";
+const char* kDockIdent  = "splicerr";
+const char* kDefaultURL = "splicerr://app";
+const char* kTitleBase  = "Splicerr";
 
 #ifdef _WIN32
 HMODULE g_hWebView2Loader = nullptr;

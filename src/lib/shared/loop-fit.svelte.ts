@@ -198,7 +198,7 @@ function buildLoopFitSuffix(
     targetKey: Key | null,
     chordType: ChordType | null,
 ) {
-    const parts = ["reasounds-fit"]
+    const parts = ["splicerr-fit"]
 
     if (tempoBpm && Number.isFinite(tempoBpm)) {
         parts.push(`${Math.round(tempoBpm)}bpm`)
@@ -262,7 +262,7 @@ export async function buildLoopFitRenderPlan(
 
     const context = await getLoopFitContext()
     if (!context?.tempoBpm || context.tempoBpm <= 0) {
-        throw new Error("ReaSounds could not read the current project tempo.")
+        throw new Error("Splicerr could not read the current project tempo.")
     }
 
     let targetKey = normalizeKeyName(context.key)

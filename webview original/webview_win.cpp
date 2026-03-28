@@ -16,7 +16,7 @@
 #pragma comment(lib, "Shlwapi.lib")
 
 #include "bridge.h"
-#include "embedded_reaper_react.h"
+#include "embedded_splicerr.h"
 #include "log.h"
 #include "globals.h"
 #include "helpers.h"
@@ -63,8 +63,8 @@ static std::wstring JSStringEscape(const std::string& s)
 
 using Microsoft::WRL::Callback;
 
-static constexpr const char* kLocalAppHostName = "reasounds.local";
-static constexpr const char* kLocalAppIndexUrl = "https://reasounds.local/";
+static constexpr const char* kLocalAppHostName = "splicerr.local";
+static constexpr const char* kLocalAppIndexUrl = "https://splicerr.local/";
 
 static std::string ToLowerAscii(std::string value);
 
@@ -89,7 +89,7 @@ static bool TryDispatchAsyncBridgeRequest(
   std::thread([sender, hwnd, requestJson, allowPrivilegedCalls]() {
     std::string responseJson;
     const bool handled =
-      HandleReaSoundsBridgeRequestJson(
+      HandleSplicerrBridgeRequestJson(
         requestJson,
         responseJson,
         allowPrivilegedCalls);
@@ -254,9 +254,9 @@ static bool TryServeLocalAppRequest(
   }
 
   const std::string assetPath = NormalizeLocalAppAssetPath(requestPath);
-  const EmbeddedReaSoundsAsset* asset = assetPath.empty()
+  const EmbeddedSplicerrAsset* asset = assetPath.empty()
     ? nullptr
-    : GetEmbeddedReaSoundsAsset(assetPath);
+    : GetEmbeddedSplicerrAsset(assetPath);
   if (!asset)
   {
     LogF("[LocalApp] unresolved embedded asset uri='%s' path='%s' asset='%s'",
@@ -310,18 +310,18 @@ static std::string ToLowerAscii(std::string value)
   return value;
 }
 
-static bool IsTrustedReaSoundsDocumentUri(const std::string& uri)
+static bool IsTrustedSplicerrDocumentUri(const std::string& uri)
 {
   return uri == "about:blank" ||
-    uri.rfind("https://reasounds.local/", 0) == 0 ||
-    IsEmbeddedReaperReactUrl(uri);
+    uri.rfind("https://splicerr.local/", 0) == 0 ||
+    IsEmbeddedSplicerrUrl(uri);
 }
 
-static bool IsExplicitlyUntrustedReaSoundsDocumentUri(const std::string& uri)
+static bool IsExplicitlyUntrustedSplicerrDocumentUri(const std::string& uri)
 {
   const std::string loweredUri = ToLowerAscii(uri);
 
-  if (loweredUri.empty() || IsTrustedReaSoundsDocumentUri(loweredUri))
+  if (loweredUri.empty() || IsTrustedSplicerrDocumentUri(loweredUri))
   {
     return false;
   }
@@ -337,7 +337,7 @@ static bool IsExplicitlyUntrustedReaSoundsDocumentUri(const std::string& uri)
 static void SetBridgeTrustForTarget(WebViewInstanceRecord* rec, const std::string& target)
 {
   if (!rec) return;
-  rec->bridgeTrustedPage = IsEmbeddedReaperReactUrl(target);
+  rec->bridgeTrustedPage = IsEmbeddedSplicerrUrl(target);
 }
 
 static bool ResolveTrustedBridgeMessageSource(WebViewInstanceRecord* rec, const std::string& sourceUri)
@@ -349,13 +349,13 @@ static bool ResolveTrustedBridgeMessageSource(WebViewInstanceRecord* rec, const 
     return rec->bridgeTrustedPage;
   }
 
-  if (IsTrustedReaSoundsDocumentUri(sourceUri))
+  if (IsTrustedSplicerrDocumentUri(sourceUri))
   {
     rec->bridgeTrustedPage = true;
     return true;
   }
 
-  if (IsExplicitlyUntrustedReaSoundsDocumentUri(sourceUri))
+  if (IsExplicitlyUntrustedSplicerrDocumentUri(sourceUri))
   {
     rec->bridgeTrustedPage = false;
     return false;
@@ -364,14 +364,14 @@ static bool ResolveTrustedBridgeMessageSource(WebViewInstanceRecord* rec, const 
   return rec->bridgeTrustedPage;
 }
 
-static HRESULT LoadReaSoundsOrNavigate(ICoreWebView2* webView, const std::string& url)
+static HRESULT LoadSplicerrOrNavigate(ICoreWebView2* webView, const std::string& url)
 {
   if (!webView)
   {
     return E_POINTER;
   }
 
-  if (IsEmbeddedReaperReactUrl(url))
+  if (IsEmbeddedSplicerrUrl(url))
   {
     return webView->Navigate(Widen(kLocalAppIndexUrl).c_str());
   }
@@ -390,7 +390,7 @@ void StartWebView(HWND hwnd, const std::string& initial_url)
 
   const char* res = GetResourcePath ? GetResourcePath() : nullptr;
   std::string base = (res && *res) ? std::string(res) : ".";
-  std::string udf  = base + "\\ReaSoundsWebView2Data";
+  std::string udf  = base + "\\SplicerrWebView2Data";
   LogF("userDataFolder: %s", udf.c_str());
   _mkdir(udf.c_str());
 
@@ -399,7 +399,7 @@ void StartWebView(HWND hwnd, const std::string& initial_url)
   LogF("GetAvailableCoreWebView2BrowserVersionString -> hr=0x%lX ver=%S", (long)hrVer, ver ? ver : L"(null)");
   if (ver) CoTaskMemFree(ver);
 
-  std::string initialTarget = initial_url.empty() ? std::string(GetEmbeddedReaperReactUrl()) : initial_url;
+  std::string initialTarget = initial_url.empty() ? std::string(GetEmbeddedSplicerrUrl()) : initial_url;
   std::string activeId = g_instanceId.empty()?std::string("wv_default"):g_instanceId;
   std::wstring wudf(udf.begin(), udf.end());
 
@@ -524,7 +524,7 @@ void StartWebView(HWND hwnd, const std::string& initial_url)
 
                 // JS bridge: ПКМ из WebView2 -> локальное меню (без JS find fallback)
                 {
-                  const std::wstring bridgeBootstrap = Widen(GetReaSoundsBridgeBootstrapScript());
+                  const std::wstring bridgeBootstrap = Widen(GetSplicerrBridgeBootstrapScript());
                   static const wchar_t* kFRZCtxJS = LR"JS(
                     window.addEventListener('contextmenu', function(e){
                       e.preventDefault();
@@ -588,7 +588,7 @@ void StartWebView(HWND hwnd, const std::string& initial_url)
                           return S_OK;
                         }
 
-                        if (HandleReaSoundsBridgeRequestJson(messageJson, responseJson, allowPrivilegedCalls) && !responseJson.empty()) {
+                        if (HandleSplicerrBridgeRequestJson(messageJson, responseJson, allowPrivilegedCalls) && !responseJson.empty()) {
                           sender->PostWebMessageAsJson(Widen(responseJson).c_str());
                         }
                       }
@@ -626,9 +626,9 @@ void StartWebView(HWND hwnd, const std::string& initial_url)
                       if (args && SUCCEEDED(args->get_Uri(&uri)) && uri) {
                         const std::string sourceUri = Narrow(std::wstring(uri.get()));
                         LogF("[NavigationStarting] %s", sourceUri.c_str());
-                        if (r && IsTrustedReaSoundsDocumentUri(sourceUri)) {
+                        if (r && IsTrustedSplicerrDocumentUri(sourceUri)) {
                           r->bridgeTrustedPage = true;
-                        } else if (r && IsExplicitlyUntrustedReaSoundsDocumentUri(sourceUri)) {
+                        } else if (r && IsExplicitlyUntrustedSplicerrDocumentUri(sourceUri)) {
                           r->bridgeTrustedPage = false;
                         }
                       }
@@ -655,7 +655,7 @@ void StartWebView(HWND hwnd, const std::string& initial_url)
               WebViewInstanceRecord* recInit = GetInstanceById(activeId);
               if (recInit && recInit->webview) {
                 SetBridgeTrustForTarget(recInit, initialTarget);
-                HRESULT hrNav = LoadReaSoundsOrNavigate(recInit->webview, initialTarget);
+                HRESULT hrNav = LoadSplicerrOrNavigate(recInit->webview, initialTarget);
                 LogF("[NavigateInitial] id='%s' target='%s' hr=0x%lX", activeId.c_str(), initialTarget.c_str(), (long)hrNav);
               }
               UpdateTitlesExtractAndApply(hwnd);
@@ -802,9 +802,9 @@ void NavigateExisting(const std::string& url)
   std::string activeId = g_instanceId.empty()?std::string("wv_default"):g_instanceId;
   WebViewInstanceRecord* rec = GetInstanceById(activeId);
   if (!rec || !rec->webview) { LogF("[NavigateExisting] active instance '%s' has no webview", activeId.c_str()); return; }
-  const std::string target = url.empty() ? std::string(GetEmbeddedReaperReactUrl()) : url;
+  const std::string target = url.empty() ? std::string(GetEmbeddedSplicerrUrl()) : url;
   SetBridgeTrustForTarget(rec, target);
-  HRESULT hr = LoadReaSoundsOrNavigate(rec->webview, target);
+  HRESULT hr = LoadSplicerrOrNavigate(rec->webview, target);
   LogF("[NavigateExisting] id='%s' target='%s' hr=0x%lX", activeId.c_str(), target.c_str(), (long)hr);
 }
 
@@ -812,9 +812,9 @@ void NavigateExistingInstance(const std::string& instanceId, const std::string& 
 {
   WebViewInstanceRecord* rec = GetInstanceById(instanceId);
   if (!rec || !rec->webview) { LogF("[NavigateExistingInstance] instance '%s' has no webview yet", instanceId.c_str()); return; }
-  const std::string target = url.empty() ? std::string(GetEmbeddedReaperReactUrl()) : url;
+  const std::string target = url.empty() ? std::string(GetEmbeddedSplicerrUrl()) : url;
   SetBridgeTrustForTarget(rec, target);
-  HRESULT hr = LoadReaSoundsOrNavigate(rec->webview, target);
+  HRESULT hr = LoadSplicerrOrNavigate(rec->webview, target);
   LogF("[NavigateExistingInstance] id='%s' target='%s' hr=0x%lX", instanceId.c_str(), target.c_str(), (long)hr);
   rec->lastUrl = target;
 }

@@ -1,4 +1,4 @@
-export interface ReaSoundsNativeHttpRequest {
+export interface SplicerrNativeHttpRequest {
     body?: string
     headers?: Record<string, string>
     method?: string
@@ -6,7 +6,7 @@ export interface ReaSoundsNativeHttpRequest {
     url: string
 }
 
-export interface ReaSoundsNativeHttpResponse {
+export interface SplicerrNativeHttpResponse {
     bodyBase64?: string
     bodyText?: string
     headers?: Record<string, string>
@@ -14,12 +14,12 @@ export interface ReaSoundsNativeHttpResponse {
     status: number
 }
 
-export interface ReaSoundsNativeFileStat {
+export interface SplicerrNativeFileStat {
     isDirectory: boolean
     isFile: boolean
 }
 
-export interface ReaSoundsLoopFitContext {
+export interface SplicerrLoopFitContext {
     confidence: number
     key: string | null
     chordType: string | null
@@ -29,7 +29,7 @@ export interface ReaSoundsLoopFitContext {
     tempoBpm: number | null
 }
 
-export interface ReaSoundsFrontendRuntime {
+export interface SplicerrFrontendRuntime {
     insertSampleIntoProject: (sampleId: string) => Promise<boolean>
     previewSample: (sampleId: string) => Promise<boolean>
     saveSampleToProjectMedia: (sampleId: string) => Promise<string>
@@ -37,7 +37,7 @@ export interface ReaSoundsFrontendRuntime {
     stopSamplePreview: () => Promise<boolean>
 }
 
-export interface ReaSoundsFrontendTestApi {
+export interface SplicerrFrontendTestApi {
     getState: () => Promise<{
         assetsLoading: boolean
         currentSampleUuid: string | null
@@ -61,23 +61,23 @@ export interface ReaSoundsFrontendTestApi {
     }>
 }
 
-export interface ReaSoundsBridgeRuntime {
+export interface SplicerrBridgeRuntime {
     FileExists?: (path: string) => Promise<boolean>
     FileMkdir?: (path: string) => Promise<boolean>
     FileReadBinary?: (path: string) => Promise<string>
     FileReadText?: (path: string) => Promise<string>
-    FileStat?: (path: string) => Promise<ReaSoundsNativeFileStat>
+    FileStat?: (path: string) => Promise<SplicerrNativeFileStat>
     FileWriteBinary?: (path: string, dataBase64: string) => Promise<boolean>
     FileWriteText?: (path: string, text: string) => Promise<boolean>
     GetProjectPath?: () => Promise<string>
-    GetLoopFitContext?: () => Promise<ReaSoundsLoopFitContext>
+    GetLoopFitContext?: () => Promise<SplicerrLoopFitContext>
     GetSoundBrowserSnapshot?: () => Promise<{
         projectMediaDirectory?: string
         projectPath?: string
     }>
     HttpRequest?: (
-        request: ReaSoundsNativeHttpRequest,
-    ) => Promise<ReaSoundsNativeHttpResponse>
+        request: SplicerrNativeHttpRequest,
+    ) => Promise<SplicerrNativeHttpResponse>
     InsertMediaFile?: (path: string) => Promise<boolean>
     OpenExternal?: (url: string) => Promise<boolean>
     PickDirectory?: () => Promise<string | null>
@@ -88,9 +88,9 @@ export interface ReaSoundsBridgeRuntime {
 
 declare global {
     interface Window {
-        ReaperAPI?: ReaSoundsBridgeRuntime
-        ReaSoundsRuntime?: ReaSoundsFrontendRuntime
-        ReaSoundsTestApi?: ReaSoundsFrontendTestApi
+        ReaperAPI?: SplicerrBridgeRuntime
+        SplicerrRuntime?: SplicerrFrontendRuntime
+        SplicerrTestApi?: SplicerrFrontendTestApi
     }
 }
 

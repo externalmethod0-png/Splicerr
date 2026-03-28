@@ -7,7 +7,7 @@
 #define RWV_WITH_WEBVIEW2 1
 #endif
 #include "predef.h"
-#include "embedded_reaper_react.h"
+#include "embedded_splicerr.h"
 #include "helpers.h"
 #include "log.h"
 
@@ -356,13 +356,13 @@ bool NormalizeOrDispatchURL(const std::string& input,
 
   // Detect scheme
   if (HasScheme(s)) {
-    if (IsEmbeddedReaperReactUrl(s)) {
+  if (IsEmbeddedSplicerrUrl(s)) {
       outNormalized = s;
-      outReason = "embedded_reasounds_app";
+      outReason = "embedded_splicerr_app";
       return true;
     }
 
-    // ReaSounds no longer embeds arbitrary remote or local documents into the privileged host.
+    // Splicerr no longer embeds arbitrary remote or local documents into the privileged host.
     size_t colon = s.find(':');
     std::string scheme; scheme.reserve(colon);
     for (size_t i=0;i<colon;i++) scheme.push_back((char)std::tolower((unsigned char)s[i]));

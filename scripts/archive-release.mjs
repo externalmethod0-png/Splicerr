@@ -45,13 +45,13 @@ await ensureExists(standaloneDir)
 await rm(releaseDir, { force: true, recursive: true })
 await mkdir(stageDir, { recursive: true })
 
-await createArchive('ReaSounds-standalone-windows-x64', standaloneDir)
+await createArchive('Splicerr-standalone-windows-x64', standaloneDir)
 await createArchive(
-  'ReaSounds-userplugins-windows-x64',
+  'Splicerr-userplugins-windows-x64',
   path.join(standaloneDir, 'UserPlugins'),
 )
 await createArchive(
-  'ReaSounds-embedded-webview-host-src',
+  'Splicerr-embedded-webview-host-src',
   hostSourceDir,
 )
 

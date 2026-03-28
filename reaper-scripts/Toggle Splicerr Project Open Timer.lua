@@ -3,8 +3,8 @@ local toggle_state = reaper.REAGIT_ToggleProjectOpenTimer or reaper.API_REAGIT_T
 
 if not get_state or not toggle_state then
   reaper.ShowMessageBox(
-    "ReaGit timer API is unavailable. Load the current reaper_react.dll build first.",
-    "ReaGit",
+    "Splicerr timer API is unavailable. Load the current reaper_splicerr build first.",
+    "Splicerr",
     0
   )
   return
@@ -13,8 +13,8 @@ end
 local next_state = toggle_state()
 if next_state < 0 then
   reaper.ShowMessageBox(
-    "ReaGit could not toggle the project open timer.",
-    "ReaGit",
+    "Splicerr could not toggle the project open timer.",
+    "Splicerr",
     0
   )
   return

@@ -156,7 +156,7 @@ export function usePreviewTransport(): PreviewTransport {
 
     if (embeddedRuntime) {
       throw new Error(
-        'Preview cache is missing or not ready yet. Enable ReaGit preview autorender and save the project.',
+        'Preview cache is missing or not ready yet. Enable Splicerr preview autorender and save the project.',
       )
     }
 
