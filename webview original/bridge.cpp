@@ -44,6 +44,7 @@ namespace fs = std::filesystem;
 
 constexpr const char* kBridgeVersion = "embedded-splicerr-1";
 constexpr int kBridgeTimeoutMs = 10000;
+constexpr int kHttpBridgeTimeoutMs = 120000;
 constexpr size_t kHttpResponseLimitBytes = 32 * 1024 * 1024;
 constexpr const char* kProjectRootsExtSection = "Splicerr";
 constexpr const char* kProjectRootsExtKey = "project_roots_json";
@@ -78,6 +79,21 @@ struct LoopFitContextSnapshot {
   LoopFitKeyAnalysis keyAnalysis;
   std::string projectPath;
   double tempoBpm = 0.0;
+};
+
+struct InsertTargetSnapshot {
+  double cursorPosition = 0.0;
+  std::string projectPath;
+  std::string trackGuid;
+  int trackIndex = 0;
+  std::string trackName;
+};
+
+struct PresetTrackRequest {
+  double cursorPosition = 0.0;
+  std::string sourceTrackGuid;
+  int trackIndex = 0;
+  std::string trackName;
 };
 
 constexpr std::array<const char*, 12> kPitchClassNames = {
@@ -196,6 +212,7 @@ std::string JsonNumberOrNull(double value)
 }
 
 std::string GetElementString(const wdl_json_element* element);
+wdl_json_element* GetObjectItem(wdl_json_element* element, const char* name);
 std::vector<std::string> ReadPersistedProjectRoots();
 
 std::string ToLowerAscii(std::string value)
@@ -640,6 +657,420 @@ ReaProject* GetActiveProject(std::string* projectPathOut = nullptr)
   }
 
   return nullptr;
+}
+
+std::string NormalizeGuidString(std::string value)
+{
+  return ToLowerAscii(Trim(value));
+}
+
+std::string GuidToStringValue(const GUID* guid)
+{
+  if (!guid)
+  {
+    return {};
+  }
+
+  char buffer[64] = {};
+  if (guidToString)
+  {
+    guidToString(guid, buffer);
+    if (buffer[0])
+    {
+      return NormalizeGuidString(buffer);
+    }
+  }
+
+  snprintf(
+    buffer,
+    sizeof(buffer),
+    "{%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x}",
+    static_cast<unsigned int>(guid->Data1),
+    static_cast<unsigned int>(guid->Data2),
+    static_cast<unsigned int>(guid->Data3),
+    static_cast<unsigned int>(guid->Data4[0]),
+    static_cast<unsigned int>(guid->Data4[1]),
+    static_cast<unsigned int>(guid->Data4[2]),
+    static_cast<unsigned int>(guid->Data4[3]),
+    static_cast<unsigned int>(guid->Data4[4]),
+    static_cast<unsigned int>(guid->Data4[5]),
+    static_cast<unsigned int>(guid->Data4[6]),
+    static_cast<unsigned int>(guid->Data4[7]));
+  return NormalizeGuidString(buffer);
+}
+
+int ReadSelectedTrackCount(ReaProject* project)
+{
+  if (CountSelectedTracks2)
+  {
+    return CountSelectedTracks2(project, false);
+  }
+
+  if (CountSelectedTracks)
+  {
+    return CountSelectedTracks(project);
+  }
+
+  return 0;
+}
+
+MediaTrack* ReadSelectedTrack(ReaProject* project)
+{
+  if (GetSelectedTrack2)
+  {
+    return GetSelectedTrack2(project, 0, false);
+  }
+
+  if (GetSelectedTrack)
+  {
+    return GetSelectedTrack(project, 0);
+  }
+
+  return nullptr;
+}
+
+int FindTrackIndex(ReaProject* project, MediaTrack* track)
+{
+  if (!track || !CountTracks || !GetTrack)
+  {
+    return 0;
+  }
+
+  const int trackCount = CountTracks(project);
+  for (int trackIndex = 0; trackIndex < trackCount; ++trackIndex)
+  {
+    if (GetTrack(project, trackIndex) == track)
+    {
+      return trackIndex + 1;
+    }
+  }
+
+  return 0;
+}
+
+std::string ReadTrackNameValue(MediaTrack* track, int trackIndex = 0)
+{
+  if (track && GetTrackName)
+  {
+    char buffer[512] = {};
+    if (GetTrackName(track, buffer, static_cast<int>(sizeof(buffer))) && buffer[0])
+    {
+      return buffer;
+    }
+  }
+
+  if (trackIndex > 0)
+  {
+    return std::string("Track ") + std::to_string(trackIndex);
+  }
+
+  return "Selected track";
+}
+
+MediaTrack* FindTrackByGuid(ReaProject* project, const std::string& trackGuid)
+{
+  const std::string normalizedTrackGuid = NormalizeGuidString(trackGuid);
+  if (normalizedTrackGuid.empty() || !CountTracks || !GetTrack || !GetTrackGUID)
+  {
+    return nullptr;
+  }
+
+  const int trackCount = CountTracks(project);
+  for (int trackIndex = 0; trackIndex < trackCount; ++trackIndex)
+  {
+    MediaTrack* track = GetTrack(project, trackIndex);
+    if (!track)
+    {
+      continue;
+    }
+
+    if (GuidToStringValue(GetTrackGUID(track)) == normalizedTrackGuid)
+    {
+      return track;
+    }
+  }
+
+  return nullptr;
+}
+
+bool CaptureInsertTargetSnapshot(InsertTargetSnapshot& snapshot, std::string& errorMessage)
+{
+  errorMessage.clear();
+  snapshot = InsertTargetSnapshot();
+
+  ReaProject* project = GetActiveProject(&snapshot.projectPath);
+  if (!GetCursorPositionEx && !GetCursorPosition)
+  {
+    errorMessage = "Edit cursor API is unavailable.";
+    return false;
+  }
+
+  const int selectedTrackCount = ReadSelectedTrackCount(project);
+  if (selectedTrackCount != 1)
+  {
+    errorMessage =
+      selectedTrackCount == 0
+        ? "Select exactly one REAPER track before adding to the queue."
+        : "More than one REAPER track is selected. Select exactly one track before adding to the queue.";
+    return false;
+  }
+
+  MediaTrack* selectedTrack = ReadSelectedTrack(project);
+  if (!selectedTrack)
+  {
+    errorMessage = "Couldn't resolve the selected REAPER track.";
+    return false;
+  }
+
+  if (!GetTrackGUID)
+  {
+    errorMessage = "Track GUID API is unavailable.";
+    return false;
+  }
+
+  snapshot.trackGuid = GuidToStringValue(GetTrackGUID(selectedTrack));
+  if (snapshot.trackGuid.empty())
+  {
+    errorMessage = "Couldn't read the selected REAPER track GUID.";
+    return false;
+  }
+
+  snapshot.cursorPosition =
+    GetCursorPositionEx ? GetCursorPositionEx(project) : GetCursorPosition();
+  snapshot.trackIndex = FindTrackIndex(project, selectedTrack);
+  snapshot.trackName = ReadTrackNameValue(selectedTrack, snapshot.trackIndex);
+  return true;
+}
+
+std::string BuildInsertTargetJson(const InsertTargetSnapshot& snapshot)
+{
+  return
+    std::string("{\"cursorPosition\":") + JsonNumberOrNull(snapshot.cursorPosition) +
+    ",\"projectPath\":" +
+      (snapshot.projectPath.empty() ? "null" : JsonString(snapshot.projectPath)) +
+    ",\"trackGuid\":" + JsonString(snapshot.trackGuid) +
+    ",\"trackIndex\":" + std::to_string(snapshot.trackIndex) +
+    ",\"trackName\":" + JsonString(snapshot.trackName) +
+    "}";
+}
+
+std::string BuildInsertTargetArrayJson(const std::vector<InsertTargetSnapshot>& snapshots)
+{
+  std::string json = "[";
+
+  for (size_t index = 0; index < snapshots.size(); ++index)
+  {
+    if (index > 0)
+    {
+      json += ",";
+    }
+
+    json += BuildInsertTargetJson(snapshots[index]);
+  }
+
+  json += "]";
+  return json;
+}
+
+std::string BuildPresetTrackName(const std::string& trackName, int trackIndex, int fallbackIndex)
+{
+  const std::string normalizedTrackName = Trim(trackName);
+  if (!normalizedTrackName.empty())
+  {
+    return normalizedTrackName;
+  }
+
+  const int displayIndex = trackIndex > 0 ? trackIndex : fallbackIndex + 1;
+  return std::string("Track ") + std::to_string(displayIndex);
+}
+
+bool ParsePresetTrackRequests(
+  wdl_json_element* element,
+  std::vector<PresetTrackRequest>& requests,
+  std::string& errorMessage)
+{
+  errorMessage.clear();
+  requests.clear();
+
+  if (!element || !element->is_array())
+  {
+    errorMessage = "Preset track list is missing.";
+    return false;
+  }
+
+  for (int index = 0;; ++index)
+  {
+    wdl_json_element* item = element->enum_item(index);
+    if (!item)
+    {
+      break;
+    }
+
+    if (!item->is_object())
+    {
+      continue;
+    }
+
+    PresetTrackRequest request;
+    request.cursorPosition = GetElementDouble(GetObjectItem(item, "cursorPosition"), 0.0);
+    if (!std::isfinite(request.cursorPosition) || request.cursorPosition < 0.0)
+    {
+      request.cursorPosition = 0.0;
+    }
+
+    request.sourceTrackGuid =
+      NormalizeGuidString(GetElementString(GetObjectItem(item, "sourceTrackGuid")));
+    request.trackIndex = GetElementInt(GetObjectItem(item, "trackIndex"), index + 1);
+    request.trackName = BuildPresetTrackName(
+      GetElementString(GetObjectItem(item, "trackName")),
+      request.trackIndex,
+      index);
+
+    requests.push_back(request);
+  }
+
+  if (requests.empty())
+  {
+    errorMessage = "Preset does not contain any tracks to create.";
+    return false;
+  }
+
+  return true;
+}
+
+bool CreatePresetInsertTargets(
+  wdl_json_element* element,
+  std::vector<InsertTargetSnapshot>& snapshots,
+  std::string& errorMessage)
+{
+  errorMessage.clear();
+  snapshots.clear();
+
+  if (!CountTracks || !GetTrack || !InsertTrackAtIndex || !GetTrackGUID)
+  {
+    errorMessage = "REAPER track creation API is unavailable.";
+    return false;
+  }
+
+  if (!GetSetMediaTrackInfo_String)
+  {
+    errorMessage = "REAPER track naming API is unavailable.";
+    return false;
+  }
+
+  std::vector<PresetTrackRequest> requests;
+  if (!ParsePresetTrackRequests(element, requests, errorMessage))
+  {
+    return false;
+  }
+
+  std::string projectPath;
+  ReaProject* project = GetActiveProject(&projectPath);
+  snapshots.reserve(requests.size());
+
+  for (const PresetTrackRequest& request : requests)
+  {
+    const int insertIndex = std::max(0, CountTracks(project));
+    InsertTrackAtIndex(insertIndex, true);
+
+    MediaTrack* track = GetTrack(project, insertIndex);
+    if (!track)
+    {
+      errorMessage = "REAPER created a preset track but it could not be resolved.";
+      return false;
+    }
+
+    std::vector<char> trackName(request.trackName.begin(), request.trackName.end());
+    trackName.push_back('\0');
+    GetSetMediaTrackInfo_String(track, "P_NAME", trackName.data(), true);
+
+    InsertTargetSnapshot snapshot;
+    snapshot.cursorPosition = request.cursorPosition;
+    snapshot.projectPath = projectPath;
+    snapshot.trackGuid = GuidToStringValue(GetTrackGUID(track));
+    snapshot.trackIndex = FindTrackIndex(project, track);
+    snapshot.trackName = ReadTrackNameValue(track, snapshot.trackIndex);
+
+    if (snapshot.trackGuid.empty())
+    {
+      errorMessage = "REAPER created a preset track but did not return its GUID.";
+      return false;
+    }
+
+    snapshots.push_back(snapshot);
+  }
+
+  if (TrackList_AdjustWindows)
+  {
+    TrackList_AdjustWindows(false);
+  }
+
+  if (UpdateArrange)
+  {
+    UpdateArrange();
+  }
+
+  if (Undo_OnStateChange2)
+  {
+    Undo_OnStateChange2(project, "Splicerr: create queue preset tracks");
+  }
+  else if (Undo_OnStateChange)
+  {
+    Undo_OnStateChange("Splicerr: create queue preset tracks");
+  }
+
+  return true;
+}
+
+bool PrepareInsertTargetSnapshot(const InsertTargetSnapshot& snapshot, std::string& errorMessage)
+{
+  errorMessage.clear();
+
+  if (!SetOnlyTrackSelected)
+  {
+    errorMessage = "Track selection API is unavailable.";
+    return false;
+  }
+
+  if (!SetEditCurPos2 && !SetEditCurPos)
+  {
+    errorMessage = "Edit cursor API is unavailable.";
+    return false;
+  }
+
+  std::string activeProjectPath;
+  ReaProject* project = GetActiveProject(&activeProjectPath);
+
+  if (!snapshot.projectPath.empty() && !activeProjectPath.empty())
+  {
+    if (BuildPathRegistrationKey(snapshot.projectPath) != BuildPathRegistrationKey(activeProjectPath))
+    {
+      errorMessage = "The active REAPER project no longer matches this queued insert target.";
+      return false;
+    }
+  }
+
+  MediaTrack* targetTrack = FindTrackByGuid(project, snapshot.trackGuid);
+  if (!targetTrack)
+  {
+    errorMessage =
+      snapshot.trackName.empty()
+        ? "The queued REAPER track could not be found in the active project."
+        : std::string("The queued REAPER track could not be found: ") + snapshot.trackName;
+    return false;
+  }
+
+  SetOnlyTrackSelected(targetTrack);
+  if (SetEditCurPos2)
+  {
+    SetEditCurPos2(project, snapshot.cursorPosition, false, false);
+  }
+  else
+  {
+    SetEditCurPos(snapshot.cursorPosition, false, false);
+  }
+
+  return true;
 }
 
 void AccumulateMidiTakePitchClasses(
@@ -1367,6 +1798,46 @@ std::unordered_map<std::string, std::string> ReadStringObject(wdl_json_element* 
   return values;
 }
 
+bool ParseInsertTargetSnapshot(
+  wdl_json_element* element,
+  InsertTargetSnapshot& snapshot,
+  std::string& errorMessage)
+{
+  errorMessage.clear();
+  snapshot = InsertTargetSnapshot();
+
+  if (!element || !element->is_object())
+  {
+    errorMessage = "Insert target payload is missing.";
+    return false;
+  }
+
+  snapshot.cursorPosition = GetElementDouble(GetObjectItem(element, "cursorPosition"), -1.0);
+  snapshot.projectPath = NormalizeBridgePath(GetElementString(GetObjectItem(element, "projectPath")));
+  snapshot.trackGuid = NormalizeGuidString(GetElementString(GetObjectItem(element, "trackGuid")));
+  snapshot.trackIndex = GetElementInt(GetObjectItem(element, "trackIndex"), 0);
+  snapshot.trackName = Trim(GetElementString(GetObjectItem(element, "trackName")));
+
+  if (!std::isfinite(snapshot.cursorPosition) || snapshot.cursorPosition < 0.0)
+  {
+    errorMessage = "Insert target cursor position is invalid.";
+    return false;
+  }
+
+  if (snapshot.trackGuid.empty())
+  {
+    errorMessage = "Insert target track GUID is missing.";
+    return false;
+  }
+
+  if (snapshot.trackName.empty())
+  {
+    snapshot.trackName = ReadTrackNameValue(nullptr, snapshot.trackIndex);
+  }
+
+  return true;
+}
+
 std::string BuildHeadersJson(const std::unordered_map<std::string, std::string>& headers)
 {
   std::string json = "{";
@@ -1514,9 +1985,9 @@ bool HttpRequestWindows(
     return false;
   }
 
-  constexpr DWORD kConnectTimeoutMs = 5000;
-  constexpr DWORD kSendTimeoutMs = 15000;
-  constexpr DWORD kReceiveTimeoutMs = 15000;
+  constexpr DWORD kConnectTimeoutMs = 10000;
+  constexpr DWORD kSendTimeoutMs = 30000;
+  constexpr DWORD kReceiveTimeoutMs = 30000;
   InternetSetOptionW(
     session,
     INTERNET_OPTION_CONNECT_TIMEOUT,
@@ -2285,6 +2756,8 @@ std::string BuildBootstrapScript()
 {
   char timeoutBuffer[16];
   snprintf(timeoutBuffer, sizeof(timeoutBuffer), "%d", kBridgeTimeoutMs);
+  char httpTimeoutBuffer[16];
+  snprintf(httpTimeoutBuffer, sizeof(httpTimeoutBuffer), "%d", kHttpBridgeTimeoutMs);
 
   return std::string(R"JS(
 (function () {
@@ -2299,7 +2772,8 @@ std::string BuildBootstrapScript()
 
   const pending = new Map();
   let nextRequestId = 1;
-  const timeoutMs = )JS") + timeoutBuffer + R"JS(;
+  const defaultTimeoutMs = )JS") + timeoutBuffer + R"JS(;
+  const httpTimeoutMs = )JS" + httpTimeoutBuffer + R"JS(;
 
   function emitUnavailable() {
     document.dispatchEvent(new Event('reaperapi-unavailable'));
@@ -2357,6 +2831,20 @@ std::string BuildBootstrapScript()
     onNativeMessage(event.detail);
   });
 
+  function getNativeTimeoutMs(method, args) {
+    if (method !== 'HttpRequest') {
+      return defaultTimeoutMs;
+    }
+
+    const request = Array.isArray(args) ? args[0] : null;
+    const requestedTimeoutMs = request && Number(request.timeoutMs);
+    if (Number.isFinite(requestedTimeoutMs) && requestedTimeoutMs > 0) {
+      return Math.max(defaultTimeoutMs, requestedTimeoutMs);
+    }
+
+    return httpTimeoutMs;
+  }
+
   function callNative(method, args) {
     return new Promise(function (resolve, reject) {
       const id = String(nextRequestId++);
@@ -2371,7 +2859,7 @@ std::string BuildBootstrapScript()
       const timeoutId = window.setTimeout(function () {
         pending.delete(id);
         reject(new Error('Timed out waiting for native bridge response'));
-      }, timeoutMs);
+      }, getNativeTimeoutMs(method, args));
 
       pending.set(id, { resolve: resolve, reject: reject, timeoutId: timeoutId });
 
@@ -2440,6 +2928,12 @@ std::string BuildBootstrapScript()
     GetLoopFitContext: function () {
       return callNative('GetLoopFitContext', []);
     },
+    CaptureInsertTarget: function () {
+      return callNative('CaptureInsertTarget', []);
+    },
+    CreatePresetInsertTargets: function (tracks) {
+      return callNative('CreatePresetInsertTargets', [Array.isArray(tracks) ? tracks : []]);
+    },
     HttpRequest: function (request) {
       return callNative('HttpRequest', [request && typeof request === 'object' ? request : {}]);
     },
@@ -2486,6 +2980,9 @@ std::string BuildBootstrapScript()
     },
     PickDirectory: function () {
       return callNative('PickDirectory', []);
+    },
+    PrepareInsertTarget: function (target) {
+      return callNative('PrepareInsertTarget', [target && typeof target === 'object' ? target : {}]);
     },
     SaveSampleToProjectMedia: function (sampleId) {
       const result = callFrontendRuntime('saveSampleToProjectMedia', [sampleId == null ? '' : String(sampleId)]);
@@ -2769,6 +3266,30 @@ bool HandleSplicerrBridgeRequestJson(
       break;
     }
 
+    if (method == "CaptureInsertTarget")
+    {
+      InsertTargetSnapshot snapshot;
+      std::string errorMessage;
+      const bool ok = CaptureInsertTargetSnapshot(snapshot, errorMessage);
+      responseJson = ok
+        ? BuildResponseJson(id, true, BuildInsertTargetJson(snapshot), {})
+        : BuildResponseJson(id, false, {}, errorMessage);
+      handled = true;
+      break;
+    }
+
+    if (method == "CreatePresetInsertTargets")
+    {
+      std::vector<InsertTargetSnapshot> snapshots;
+      std::string errorMessage;
+      const bool ok = CreatePresetInsertTargets(GetArrayItem(args, 0), snapshots, errorMessage);
+      responseJson = ok
+        ? BuildResponseJson(id, true, BuildInsertTargetArrayJson(snapshots), {})
+        : BuildResponseJson(id, false, {}, errorMessage);
+      handled = true;
+      break;
+    }
+
     if (method == "GetProjectRoots")
     {
       if (!GetExtState)
@@ -2820,6 +3341,19 @@ bool HandleSplicerrBridgeRequestJson(
       const bool ok = InsertMediaFileIntoProject(
         GetElementString(GetArrayItem(args, 0)),
         errorMessage);
+      responseJson = ok
+        ? BuildResponseJson(id, true, JsonBool(true), {})
+        : BuildResponseJson(id, false, {}, errorMessage);
+      handled = true;
+      break;
+    }
+
+    if (method == "PrepareInsertTarget")
+    {
+      InsertTargetSnapshot snapshot;
+      std::string errorMessage;
+      const bool parsed = ParseInsertTargetSnapshot(GetArrayItem(args, 0), snapshot, errorMessage);
+      const bool ok = parsed && PrepareInsertTargetSnapshot(snapshot, errorMessage);
       responseJson = ok
         ? BuildResponseJson(id, true, JsonBool(true), {})
         : BuildResponseJson(id, false, {}, errorMessage);

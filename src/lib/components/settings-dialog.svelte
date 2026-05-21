@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { isAbsolute } from "@tauri-apps/api/path"
     import * as Dialog from "$lib/components/ui/dialog"
     import Settings from "lucide-svelte/icons/settings"
     import { buttonVariants } from "$lib/components/ui/button/index.js"
@@ -16,6 +17,7 @@
         saveConfig,
         settingsDialog,
         updateTheme,
+        getEffectiveSamplesDir,
     } from "$lib/shared/config.svelte"
     import Slider from "$lib/components/ui/slider/slider.svelte"
     import { open as openDialog } from "@tauri-apps/plugin-dialog"
@@ -24,6 +26,8 @@
     import * as Select from "$lib/components/ui/select/index"
 
     let flashbangAudio = $state<HTMLAudioElement>(null!)
+    let samplesDirDraft = $state(config.samples_dir_custom ?? "")
+    let samplesDirDraftValid = $state<boolean | null>(null)
 
     const downloadModeOptions = [
         {
@@ -39,11 +43,83 @@
         },
     ] as const
 
+    const samplesDirModeOptions = [
+        {
+            description: "Use Splicerr's default library folder.",
+            label: "Default",
+            value: "default",
+        },
+        {
+            description: "Use the current project's Media/Splicerr folder; unsaved projects fall back to Default.",
+            label: "Project Media",
+            value: "project",
+        },
+        {
+            description: "Choose a custom permanent folder.",
+            label: "Custom Path",
+            value: "custom",
+        },
+    ] as const
+
     const downloadModeLabel = $derived(
         downloadModeOptions.find(
             (option) => option.value === config.download_mode,
         )?.label ?? "Basic",
     )
+
+    const samplesDirModeLabel = $derived(
+        samplesDirModeOptions.find(
+            (option) => option.value === config.samples_dir_mode,
+        )?.label ?? "Default",
+    )
+
+    const showSamplesDirWarning = $derived(
+        config.samples_dir_mode === "custom" && (samplesDirDraftValid == null
+            ? !isSamplesDirValid()
+            : !samplesDirDraftValid),
+    )
+
+    $effect(() => {
+        if (settingsDialog.open) {
+            return
+        }
+
+        samplesDirDraft = config.samples_dir_custom ?? ""
+        samplesDirDraftValid = null
+    })
+
+    async function validateSamplesDirDraft() {
+        const nextSamplesDir = samplesDirDraft.trim()
+
+        if (!nextSamplesDir) {
+            samplesDirDraftValid = false
+            return
+        }
+
+        samplesDirDraftValid = await isAbsolute(nextSamplesDir)
+    }
+
+    async function commitSamplesDirDraft() {
+        const nextSamplesDir = samplesDirDraft.trim()
+        const normalizedSamplesDir = nextSamplesDir || null
+
+        if (config.samples_dir_custom === normalizedSamplesDir) {
+            samplesDirDraft = config.samples_dir_custom ?? ""
+            samplesDirDraftValid = null
+            return
+        }
+
+        config.samples_dir_custom = normalizedSamplesDir
+        await saveConfig()
+        samplesDirDraft = config.samples_dir_custom ?? ""
+        samplesDirDraftValid = null
+    }
+
+    async function onSamplesDirModeChange(value: string) {
+        config.samples_dir_mode = value as typeof config.samples_dir_mode
+        config.samples_dir = await getEffectiveSamplesDir()
+        await saveConfig()
+    }
 </script>
 
 <Dialog.Root bind:open={settingsDialog.open}>
@@ -57,22 +133,74 @@
         <Dialog.Header>
             <Dialog.Title>Settings</Dialog.Title>
         </Dialog.Header>
-        <div class="flex flex-col gap-4 py-4">
+        <div class="flex flex-col gap-4 py-4 max-h-[80vh] overflow-y-auto px-1">
             <div class="flex flex-col gap-2">
-                <Label for="fileInput">Samples Directory</Label>
+                <Label for="samplesDirMode">Download Location</Label>
                 <p class="text-muted-foreground text-sm">
-                    This is where Splicerr will place the Packs & Samples you
-                    download.
+                    Choose where Splicerr will save WAVs. Samples are kept in one folder with metadata in the filename.
                 </p>
+                <Select.Root
+                    type="single"
+                    value={config.samples_dir_mode}
+                    onValueChange={onSamplesDirModeChange}
+                >
+                    <Select.Trigger id="samplesDirMode" class="w-full justify-between">
+                        {samplesDirModeLabel}
+                    </Select.Trigger>
+                    <Select.Content>
+                        <Select.Group>
+                            {#each samplesDirModeOptions as option}
+                                <Select.Item
+                                    value={option.value}
+                                    label={option.label}
+                                >
+                                    <div class="flex flex-col">
+                                        <span>{option.label}</span>
+                                        <span class="text-xs text-muted-foreground">
+                                            {option.description}
+                                        </span>
+                                    </div>
+                                </Select.Item>
+                            {/each}
+                        </Select.Group>
+                    </Select.Content>
+                </Select.Root>
+                {#if config.samples_dir}
+                    <p class="text-muted-foreground text-xs break-all">
+                        Current path: {config.samples_dir}
+                    </p>
+                {/if}
+            </div>
+
+            {#if config.samples_dir_mode === "custom"}
+            <div class="flex flex-col gap-2">
+                <Label for="fileInput">Custom Samples Directory</Label>
                 <div class="flex gap-2">
                     <Input
                         type="text"
-                        class={isSamplesDirValid()
-                            ? ""
-                            : "border-warn focus-visible:border-warn focus-visible:outline-warn"}
-                        placeholder="e.g. .../REAPER Media/Splicerr"
-                        bind:value={config.samples_dir}
-                        oninput={saveConfig}
+                        class={showSamplesDirWarning
+                            ? "border-warn focus-visible:border-warn focus-visible:outline-warn"
+                            : ""}
+                        placeholder="e.g. D:\Samples\Splicerr"
+                        bind:value={samplesDirDraft}
+                        oninput={() => {
+                            void validateSamplesDirDraft()
+                        }}
+                        onchange={() => {
+                            void commitSamplesDirDraft()
+                        }}
+                        onkeydown={(event) => {
+                            if (event.key === "Enter") {
+                                event.preventDefault()
+                                void commitSamplesDirDraft()
+                            }
+
+                            if (event.key === "Escape") {
+                                event.preventDefault()
+                                samplesDirDraft = config.samples_dir_custom ?? ""
+                                samplesDirDraftValid = null
+                            }
+                        }}
                     />
                     <Button
                         class="flex-shrink-0 text-accent-foreground"
@@ -84,23 +212,28 @@
                                 directory: true,
                             }).then((path) => {
                                 if (path) {
-                                    config.samples_dir = path
+                                    config.samples_dir_custom = path
+                                    samplesDirDraft = path
+                                    samplesDirDraftValid = null
                                     saveConfig()
                                 }
                             })
                         }}><FolderOpen /></Button
                     >
                 </div>
+                {#if showSamplesDirWarning}
                 <div
                     class={cn(
-                        "flex gap-2 items-center text-warn text-sm",
-                        isSamplesDirValid() && "opacity-0"
+                        "flex gap-2 items-center text-warn text-sm"
                     )}
                 >
                     <TriangleAlert size="16" />
                     Enter a valid absolute directory path.
                 </div>
+                {/if}
             </div>
+            {/if}
+
             <div class="flex flex-col gap-2">
                 <Label for="downloadMode">Download Mode</Label>
                 <p class="text-muted-foreground text-sm">
@@ -233,7 +366,7 @@
                 &nbsp;&&nbsp;
                 <ExternalLink
                     to="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-                    class="text-2xl align-middle">❤️</ExternalLink
+                    class="text-primary">love</ExternalLink
                 >
                 &nbsp;by&nbsp;
                 <ExternalLink

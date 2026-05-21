@@ -8,6 +8,7 @@
     import Pause from "lucide-svelte/icons/pause"
     import Play from "lucide-svelte/icons/play"
     import Button from "$lib/components/ui/button/button.svelte"
+    import { Checkbox } from "$lib/components/ui/checkbox"
     import * as Tooltip from "$lib/components/ui/tooltip/index.js"
     import LoaderCircle from "lucide-svelte/icons/loader-circle"
     import { dataStore, fetchAssets } from "$lib/shared/store.svelte"
@@ -18,11 +19,17 @@
 
     let {
         class: className,
+        downloadSelected,
+        downloadSelectionDisabled = false,
+        ontoggleDownloadSelection,
         selected,
         playing,
         sampleAsset,
     }: {
         class?: string
+        downloadSelected: boolean
+        downloadSelectionDisabled?: boolean
+        ontoggleDownloadSelection: (checked: boolean) => void
         selected: boolean
         playing: boolean
         sampleAsset: SampleAsset
@@ -53,6 +60,7 @@
     class={cn(
         "flex gap-4 items-center justify-between p-1 rounded-lg focus:outline-none cursor-grab",
         selected && "bg-muted",
+        downloadSelected && !selected && "bg-accent/30",
         className
     )}
     id={`sample-list-entry-${sampleAsset.uuid}`}
@@ -63,6 +71,19 @@
     onmousedown={() => globalAudio.selectSampleAsset(sampleAsset, false)}
     ondragstart={(event) => handleSampleDrag(event, sampleAsset)}
 >
+    <div class="flex w-6 flex-shrink-0 justify-center">
+        <Checkbox
+            checked={downloadSelected}
+            disabled={downloadSelectionDisabled}
+            aria-label={`Select ${name} for download`}
+            onmousedown={(event) => event.stopPropagation()}
+            onkeydown={(event) => event.stopPropagation()}
+            onclick={(event) => {
+                event.stopPropagation()
+                ontoggleDownloadSelection(!downloadSelected)
+            }}
+        />
+    </div>
     <PackPreview {pack} />
     <Button
         variant="ghost"
@@ -114,17 +135,25 @@
             <div class="flex gap-0.5 text-xs overflow-clip text-nowrap">
                 {#each sampleAsset.tags as tag}
                     {@const active = dataStore.tags.includes(tag.uuid)}
+                    {@const excluded = dataStore.excluded_tags.includes(
+                        tag.uuid
+                    )}
                     {@const tag_summary_tag = dataStore.tag_summary.find(
                         (t: any) => t.tag.uuid == tag.uuid
                     )}
                     <TagBadge
                         label={tag.label}
                         variant="ghost"
+                        tone={excluded ? "negative" : "default"}
                         class="px-1 py-0.5 h-auto"
                         count={tag_summary_tag?.count ?? 0}
                         onclick={() => {
                             if (!active) {
                                 dataStore.tags.push(tag.uuid)
+                                dataStore.excluded_tags =
+                                    dataStore.excluded_tags.filter(
+                                        (tagId) => tagId !== tag.uuid,
+                                    )
                                 // updateTagSummary()
                                 fetchAssets()
                             }

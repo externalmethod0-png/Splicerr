@@ -83,7 +83,8 @@ function cloneTemplateVariables<T>(variables: T): T {
 
 export async function querySplice(
     template: QueryTemplate,
-    variables: typeof template.variables = {}
+    variables: typeof template.variables = {},
+    init: Pick<RequestInit, "signal"> = {},
 ) {
     const body = {
         operationName: template.operationName,
@@ -99,6 +100,7 @@ export async function querySplice(
         headers: {
             "Content-Type": "application/json",
         },
+        signal: init.signal,
     })
     if (!response.ok) {
         const errorText = await response.text()

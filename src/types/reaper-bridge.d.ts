@@ -3,6 +3,7 @@ export interface SplicerrNativeHttpRequest {
     headers?: Record<string, string>
     method?: string
     responseType?: "arrayBuffer" | "text"
+    timeoutMs?: number
     url: string
 }
 
@@ -27,6 +28,21 @@ export interface SplicerrLoopFitContext {
     projectPath: string | null
     source: string
     tempoBpm: number | null
+}
+
+export interface SplicerrInsertTarget {
+    cursorPosition: number
+    projectPath: string | null
+    trackGuid: string
+    trackIndex: number
+    trackName: string
+}
+
+export interface SplicerrPresetTrackRequest {
+    cursorPosition: number
+    sourceTrackGuid: string
+    trackIndex: number
+    trackName: string
 }
 
 export interface SplicerrFrontendRuntime {
@@ -69,6 +85,10 @@ export interface SplicerrBridgeRuntime {
     FileStat?: (path: string) => Promise<SplicerrNativeFileStat>
     FileWriteBinary?: (path: string, dataBase64: string) => Promise<boolean>
     FileWriteText?: (path: string, text: string) => Promise<boolean>
+    CaptureInsertTarget?: () => Promise<SplicerrInsertTarget>
+    CreatePresetInsertTargets?: (
+        tracks: SplicerrPresetTrackRequest[],
+    ) => Promise<SplicerrInsertTarget[]>
     GetProjectPath?: () => Promise<string>
     GetLoopFitContext?: () => Promise<SplicerrLoopFitContext>
     GetSoundBrowserSnapshot?: () => Promise<{
@@ -81,6 +101,7 @@ export interface SplicerrBridgeRuntime {
     InsertMediaFile?: (path: string) => Promise<boolean>
     OpenExternal?: (url: string) => Promise<boolean>
     PickDirectory?: () => Promise<string | null>
+    PrepareInsertTarget?: (target: SplicerrInsertTarget) => Promise<boolean>
     RegisterProjectMediaFile?: (path: string) => Promise<boolean>
     SetWebviewZoom?: (zoom: number) => Promise<boolean>
     StartFileDrag?: (paths: string[], iconPath?: string) => Promise<boolean>

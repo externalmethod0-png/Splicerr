@@ -8,6 +8,7 @@
         class: className,
         active = false,
         label,
+        tone = "default",
         variant = "default",
         count,
         onclick,
@@ -15,6 +16,7 @@
         class?: string
         active?: boolean
         label: string
+        tone?: "default" | "negative"
         variant?: "default" | "ghost"
         count: number
         onclick: MouseEventHandler<HTMLButtonElement> &
@@ -29,12 +31,17 @@
                 class={cn(
                     "px-2 min-w-14 h-6 justify-center shrink-0",
                     !active && "text-muted-foreground",
+                    tone == "negative" &&
+                        "border-warn/40 bg-warn/10 text-warn hover:bg-warn/20 hover:text-warn",
                     variant == "ghost" &&
+                        tone != "negative" &&
                         "text-muted-foreground hover:bg-secondary/80 border-transparent hover:text-accent-foreground",
                     className
                 )}
-                variant={active
-                    ? "default"
+                variant={tone == "negative"
+                    ? "outline"
+                    : active
+                      ? "default"
                     : variant == "default"
                       ? "outline"
                       : "ghost"}

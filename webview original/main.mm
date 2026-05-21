@@ -4,7 +4,7 @@
 // main.mm
 // Notes:
 //  - Legacy global g_dlg removed; all window handles resolved via instance records (GetInstanceById / GetInstanceByHwnd).
-//  - Persistence stubs SaveInstanceStateAll/LoadInstanceStateAll currently just log state (no disk IO).
+//  - Window state persistence now uses REAPER ExtState for docking and floating bounds.
 
 // init section
 
@@ -1031,40 +1031,21 @@ static void SizeWebViewToClient(HWND hwnd)
 static bool Act_OpenUrlDialog(int flag); // реализация ниже
 static inline int GET_LP_X(LPARAM lp) { return (int)(short)LOWORD(lp); }
 static inline int GET_LP_Y(LPARAM lp) { return (int)(short)HIWORD(lp); }
-
-static bool QueryDockState(HWND hwnd, bool* outFloat, int* outIdx)
-{
-  bool f=false; int i=-1; if (!outFloat) outFloat=&f; if (!outIdx) outIdx=&i;
-  HWND cand[3] = { hwnd, GetParent(hwnd), GetAncestor(hwnd, GA_ROOT) };
-  for (int k=0;k<3;k++)
-  {
-    HWND h=cand[k]; if(!h) continue;
-    bool ff=false; int ii = DockIsChildOfDock ? DockIsChildOfDock(h,&ff) : -1;
-    LogF("[DockQuery] cand=%p -> idx=%d float=%d", (void*)h, ii, (int)ff);
-    if (ii>=0){ *outFloat=ff; *outIdx=ii; return true; }
-  }
-  *outFloat=false; *outIdx=-1;
-  return false;
-}
+static void RefreshPrimaryToggleState();
 
 static void RememberWantDock(HWND hwnd)
 {
-  // Use same multi-candidate detection logic as SaveDockState to avoid false positives/negatives
-  bool detected=false; bool isFloat=false; int idx=-1;
-  HWND cand[3] = { hwnd, GetParent(hwnd), GetAncestor(hwnd, GA_ROOT) };
-  for (int k=0;k<3;k++)
-  {
-    HWND h = cand[k]; if(!h) continue;
-    bool f=false; int i = DockIsChildOfDock ? DockIsChildOfDock(h,&f) : -1;
-    LogF("[DockRememberProbe] cand=%p -> idx=%d float=%d", (void*)h, i, (int)f);
-    if (i>=0) { detected=true; isFloat=f; idx=i; break; }
-  }
+  bool isFloat = false;
+  int idx = -1;
+  const bool detected = QueryDockState(hwnd, &isFloat, &idx);
   g_want_dock_on_create = detected ? 1 : 0;
-  // persist into instance record
-  WebViewInstanceRecord* rec = GetInstanceById(g_instanceId.empty()?std::string("wv_default"):g_instanceId);
+  WebViewInstanceRecord* rec = GetInstanceByHwnd(hwnd);
+  if (!rec) rec = GetInstanceById(g_instanceId.empty()?std::string("wv_default"):g_instanceId);
   if (rec) {
     rec->wantDockOnCreate = g_want_dock_on_create;
-    if (detected) { rec->lastDockIdx = idx; rec->lastDockFloat = isFloat; }
+    rec->lastDockIdx = detected ? idx : -1;
+    rec->lastDockFloat = detected ? isFloat : false;
+    if (!detected) CaptureFloatingBounds(hwnd);
   }
   LogF("[DockRemember] stored want_dock=%d (detected=%d idx=%d float=%d inst=%s)", g_want_dock_on_create, (int)detected, idx, (int)isFloat, rec?rec->id.c_str():"<none>");
 }
@@ -1074,6 +1055,7 @@ static void ShowLocalDockMenu(HWND hwnd, int x, int y)
   HMENU m = CreatePopupMenu(); if (!m) return;
   bool f=false; int idx=-1; bool inDock = QueryDockState(hwnd,&f,&idx);
 
+  AppendMenuA(m, MF_STRING | ((!inDock && DockWindowAddEx) ? 0 : MF_DISABLED | MF_GRAYED), 10000, "Dock window");
   AppendMenuA(m, MF_STRING | (inDock ? 0 : MF_DISABLED | MF_GRAYED), 10001, "Undock window");
   AppendMenuA(m, MF_SEPARATOR, 0, NULL);
   AppendMenuA(m, MF_STRING, 10099, "Close");
@@ -1084,13 +1066,30 @@ static void ShowLocalDockMenu(HWND hwnd, int x, int y)
   DestroyMenu(m);
   if (!cmd) return;
 
-  if (cmd == 10001) {
+  if (cmd == 10000) {
+    if (!inDock && DockWindowAddEx) {
+      WebViewInstanceRecord* rec = GetInstanceByHwnd(hwnd);
+      const char* title = (rec && !rec->titleOverride.empty()) ? rec->titleOverride.c_str() : kTitleBase;
+      DockWindowAddEx(hwnd, title, kDockIdent, true);
+      if (DockWindowActivate) DockWindowActivate(hwnd);
+      if (DockWindowRefreshForHWND) DockWindowRefreshForHWND(hwnd);
+      if (DockWindowRefresh) DockWindowRefresh();
+      RememberWantDock(hwnd);
+      SaveDockState(hwnd);
+      SaveInstanceStateAll();
+      UpdateTitlesExtractAndApply(hwnd);
+    }
+  }
+  else if (cmd == 10001) {
     bool nowFloat=false; int nowIdx=-1;
     const bool nowDock = QueryDockState(hwnd,&nowFloat,&nowIdx);
 
     if (nowDock) {
       LogRaw("[Undock] Removing from dock...");
       if (DockWindowRemove) DockWindowRemove(hwnd); PlatformMakeTopLevel(hwnd);
+      RememberWantDock(hwnd);
+      SaveDockState(hwnd);
+      SaveInstanceStateAll();
       UpdateTitlesExtractAndApply(hwnd);
     }
   }
@@ -1203,6 +1202,7 @@ static INT_PTR WINAPI WebViewDlgProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       LogF("[DockInit] g_want_dock_on_create=%d (idx=%d float=%d)", g_want_dock_on_create, idx, (int)isFloat);
       WebViewInstanceRecord* recInit = GetInstanceById(g_instanceId.empty()?std::string("wv_default"):g_instanceId);
       if (recInit && recInit->wantDockOnCreate >= 0) g_want_dock_on_create = recInit->wantDockOnCreate; // sync from instance
+      if (recInit) recInit->hwnd = hwnd;
       const bool wantDock = (g_want_dock_on_create == 1) || (g_want_dock_on_create < 0);
       if (wantDock && DockWindowAddEx) {
         const char* initTitle = kTitleBase;
@@ -1216,7 +1216,6 @@ static INT_PTR WINAPI WebViewDlgProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         PlatformMakeTopLevel(hwnd);
       }
       if (recInit) {
-        recInit->hwnd = hwnd; // bind window to instance (single-window model for now)
         if (recInit->wantDockOnCreate < 0) recInit->wantDockOnCreate = wantDock?1:0; // initialize inheritance
       }
 
@@ -1231,6 +1230,11 @@ static INT_PTR WINAPI WebViewDlgProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_SIZE:
       SizeWebViewToClient(hwnd);
+      CaptureFloatingBounds(hwnd);
+      return 0;
+
+    case WM_MOVE:
+      CaptureFloatingBounds(hwnd);
       return 0;
 
     case WM_RWV_DEFERRED_TITLE_UPDATE:
@@ -1352,6 +1356,8 @@ static INT_PTR WINAPI WebViewDlgProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CLOSE: {
       LogRaw("[WM_CLOSE]");
       RememberWantDock(hwnd);
+      SaveDockState(hwnd);
+      SaveInstanceStateAll();
       std::string closedId;
       bool closedWasPrimary=false, closedWasActive=false, closedWasLast=false;
       // Очистить ссылки в записи инстанса и зафиксировать идентификаторы до их обнуления
@@ -1415,6 +1421,7 @@ static INT_PTR WINAPI WebViewDlgProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       }
       LogF("[FocusChain] after-close (new policy) closed='%s' wasPrimary=%d wasActive=%d -> primary='%s' active='%s' last='%s'", closedId.c_str(), (int)closedWasPrimary, (int)closedWasActive, g_focusPrimaryInstanceId.c_str(), g_activeInstanceId.c_str(), g_lastFocusedInstanceId.c_str());
       { bool f=false; int idx=-1; bool id = DockIsChildOfDock ? (DockIsChildOfDock(hwnd,&f) >= 0) : false; if (id && DockWindowRemove) DockWindowRemove(hwnd); }
+      RefreshPrimaryToggleState();
       DestroyWindow(hwnd);
       return 0; }
 
@@ -1503,6 +1510,7 @@ void OpenOrActivateInstance(const std::string& instanceId, const std::string& ur
     if (dockId >= 0) { if (DockWindowActivate) DockWindowActivate(rec->hwnd); }
     else PlatformMakeTopLevel(rec->hwnd);
     UpdateTitlesExtractAndApply(rec->hwnd);
+    if (instanceId == "wv_default" && RefreshToolbar2 && g_command_id) RefreshToolbar2(0, g_command_id);
     return;
   }
 
@@ -1521,14 +1529,44 @@ void OpenOrActivateInstance(const std::string& instanceId, const std::string& ur
 #endif
   if (g_activeInstanceId != instanceId) { if (!g_activeInstanceId.empty()) g_lastFocusedInstanceId = g_activeInstanceId; g_activeInstanceId = instanceId; }
   UpdateFocusChain(instanceId);
+  if (instanceId == "wv_default" && RefreshToolbar2 && g_command_id) RefreshToolbar2(0, g_command_id);
 }
 
 // ============================== Hook command ==============================
+static bool IsDefaultWindowOpen()
+{
+  WebViewInstanceRecord* rec = GetInstanceById("wv_default");
+  return rec && rec->hwnd && IsWindow(rec->hwnd);
+}
+
+static void RefreshPrimaryToggleState()
+{
+  if (RefreshToolbar2 && g_command_id) RefreshToolbar2(0, g_command_id);
+}
+
+static bool ToggleDefaultWindow()
+{
+  if (IsDefaultWindowOpen()) {
+    WebViewInstanceRecord* rec = GetInstanceById("wv_default");
+    if (rec && rec->hwnd && IsWindow(rec->hwnd)) SendMessage(rec->hwnd, WM_CLOSE, 0, 0);
+    return true;
+  }
+  OpenOrActivateInstance("wv_default", kDefaultURL);
+  RefreshPrimaryToggleState();
+  return true;
+}
+
+static int ToggleActionState(int commandId)
+{
+  if (commandId == g_command_id) return IsDefaultWindowOpen() ? 1 : 0;
+  return -1;
+}
+
 static bool HookCommandProc(int cmd, int flag)
 {
   if (cmd == g_command_id) {
-    OpenOrActivateInstance("wv_default", kDefaultURL);
-    return true; }
+    return ToggleDefaultWindow();
+  }
 
   auto it = g_cmd_handlers.find(cmd);
   if (it != g_cmd_handlers.end() && it->second) {
@@ -1555,8 +1593,7 @@ static void HookPostCommandProc(int cmd, int /*flag*/)
 // ============================== Handlers ===================================
 static bool Act_OpenDefault(int /*flag*/)
 {
-  OpenOrActivateInstance("wv_default", kDefaultURL);
-  return true;
+  return ToggleDefaultWindow();
 }
 
 // ============================ structures =============================
@@ -1570,7 +1607,7 @@ struct CommandSpec {
 };
 
 static const CommandSpec kCommandSpecs[] = {
-  { "SPLICERR", "FRZZSPLICERROPEN", "FRZZ_REASOUNDS_OPEN", "Splicerr: Open", &Act_OpenDefault, true },
+  { "SPLICERR", "FRZZSPLICERROPEN", "FRZZ_REASOUNDS_OPEN", "Splicerr: Toggle", &Act_OpenDefault, true },
 };
 
 // ============================== Registration blocks ==============================
@@ -1582,6 +1619,8 @@ static void RegisterCommandId()
     LogRaw("Failed to register hookcommand2");
   if (!plugin_register("hookpostcommand", (void*)HookPostCommandProc))
     LogRaw("Failed to register hookpostcommand");
+  if (!plugin_register("toggleaction", (void*)ToggleActionState))
+    LogRaw("Failed to register toggleaction");
 
   for (const auto& spec : kCommandSpecs)
   {
@@ -1629,6 +1668,7 @@ static void RegisterCommandId()
 
 static void UnregisterCommandId()
 {
+  plugin_register("-toggleaction", (void*)ToggleActionState);
   plugin_register("-hookcommand2", (void*)HookCommandProc2);
   plugin_register("-hookcommand", (void*)HookCommandProc);
   plugin_register("-hookpostcommand", (void*)HookPostCommandProc);
@@ -1678,6 +1718,7 @@ REAPER_PLUGIN_ENTRYPOINT(REAPER_PLUGIN_HINSTANCE hInstance, reaper_plugin_info_t
     g_hwndParent = rec->hwnd_main;
     LogRaw("=== Plugin init ===");
 
+    LoadInstanceStateAll();
     RegisterCommandId();
     RegisterAPI();
     return 1;
@@ -1685,8 +1726,9 @@ REAPER_PLUGIN_ENTRYPOINT(REAPER_PLUGIN_HINSTANCE hInstance, reaper_plugin_info_t
   else
   {
     LogRaw("=== Plugin unload ===");
+    SaveInstanceStateAll();
     UnregisterCommandId();
-  UnregisterAPI();
+    UnregisterAPI();
 
 #ifndef _WIN32
     // macOS: perform safe explicit cleanup of WKWebView observers prior to window destruction

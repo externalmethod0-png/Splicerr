@@ -88,6 +88,11 @@ struct WebViewInstanceRecord {
   int  wantDockOnCreate = -1;     // -1 unknown, 0 undock, 1 dock
   int  lastDockIdx = -1;
   bool lastDockFloat = false;
+  bool hasLastFloatBounds = false;
+  int  lastFloatX = 0;
+  int  lastFloatY = 0;
+  int  lastFloatW = 900;
+  int  lastFloatH = 600;
 #ifdef _WIN32
   ICoreWebView2Controller* controller = nullptr; // stored raw; lifetime managed in webview_win.cpp
   ICoreWebView2*           webview    = nullptr;
@@ -183,7 +188,7 @@ WebViewInstanceRecord* EnsureInstanceAndMaybeNavigate(const std::string& id, con
 std::string NormalizeInstanceId(const std::string& raw, bool* outWasRandom=nullptr);
 WebViewInstanceRecord* GetInstanceByHwnd(HWND hwnd);
 void PurgeDeadInstances();
-// Persistence stubs (no file IO yet)
+// Persistence
 void SaveInstanceStateAll();
 void LoadInstanceStateAll();
 

@@ -9,20 +9,27 @@ import {
     stat,
 } from "@tauri-apps/plugin-fs"
 import { resetMode, setMode } from "mode-watcher"
-import { getProjectMediaDirectory } from "../../shims/native-bridge"
+import {
+    getDefaultSamplesDirectory,
+    getSavedProjectMediaDirectory,
+} from "../../shims/native-bridge"
 
 const CONFIG_FILE_NAME = "config.json"
 
 export type UITheme = "system" | "light" | "dark"
 export type DownloadMode = "basic" | "fit_loops"
+export type SamplesDirMode = "default" | "project" | "custom"
 
 const DEFAULT_CONFIG = {
     samples_dir: null as string | null,
+    samples_dir_mode: "default" as SamplesDirMode,
+    samples_dir_custom: null as string | null,
     ui_theme: "system" as UITheme,
     ui_scale: 1,
     cut_mp3_delay: true,
     repeat_audio: true,
     download_mode: "basic" as DownloadMode,
+    skip_downloaded_samples: true,
 }
 
 let samplesDirValid = $state(false)
@@ -36,21 +43,27 @@ export const config = $state<typeof DEFAULT_CONFIG>(
 )
 
 async function resolveDefaultSamplesDir() {
-    const projectMediaDirectory = await getProjectMediaDirectory()
-    if (!(await exists(projectMediaDirectory))) {
-        await mkdir(projectMediaDirectory)
-    }
-    return projectMediaDirectory
+    return getDefaultSamplesDirectory()
+}
+
+async function resolveProjectSamplesDir() {
+    return (await getSavedProjectMediaDirectory()) ?? (await resolveDefaultSamplesDir())
 }
 
 export async function validateSamplesDir() {
     async function validate() {
-        if (!config.samples_dir) return false
-        if (!(await isAbsolute(config.samples_dir))) return false
-        if (!(await exists(config.samples_dir))) {
-            await mkdir(config.samples_dir)
+        const currentPath = await getEffectiveSamplesDir()
+        if (!currentPath) return false
+        if (!(await isAbsolute(currentPath))) return false
+
+        try {
+            if (!(await exists(currentPath))) {
+                return true
+            }
+            if (!(await stat(currentPath)).isDirectory) return false
+        } catch {
+            return true // Might not exist yet
         }
-        if (!(await stat(config.samples_dir)).isDirectory) return false
         return true
     }
 
@@ -65,33 +78,47 @@ export async function validateSamplesDir() {
     return samplesDirValid
 }
 
-export async function loadConfig() {
-    const defaultSamplesDir = await resolveDefaultSamplesDir()
+export async function getEffectiveSamplesDir(): Promise<string> {
+    switch (config.samples_dir_mode) {
+        case "project":
+            return await resolveProjectSamplesDir()
+        case "custom":
+            return config.samples_dir_custom || await resolveDefaultSamplesDir()
+        case "default":
+        default:
+            return await resolveDefaultSamplesDir()
+    }
+}
 
+export async function loadConfig() {
     if (
         !(await exists(CONFIG_FILE_NAME, { baseDir: BaseDirectory.AppConfig }))
     ) {
-        config.samples_dir = defaultSamplesDir
-        console.log("Config not found, using project media directory")
+        config.samples_dir_mode = "default"
+        console.log("Config not found, using default mode")
     } else {
         const fileContent = await readTextFile(CONFIG_FILE_NAME, {
             baseDir: BaseDirectory.AppConfig,
         })
-        Object.assign(config, JSON.parse(fileContent))
-        if (!config.samples_dir) {
-            config.samples_dir = defaultSamplesDir
+        const loaded = JSON.parse(fileContent)
+
+        // Migration for old config
+        if (loaded.samples_dir && !loaded.samples_dir_custom && !loaded.samples_dir_mode) {
+            loaded.samples_dir_custom = loaded.samples_dir
+            loaded.samples_dir_mode = "custom"
         }
+
+        Object.assign(config, loaded)
         console.log("Config loaded")
     }
 
+    // Initialize effective path for the session
+    config.samples_dir = await getEffectiveSamplesDir()
     await validateSamplesDir()
 }
 
 export async function saveConfig() {
-    if (!config.samples_dir) {
-        config.samples_dir = await resolveDefaultSamplesDir()
-    }
-
+    config.samples_dir = await getEffectiveSamplesDir()
     await validateSamplesDir()
 
     const appConfig = await appConfigDir()

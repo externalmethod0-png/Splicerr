@@ -194,17 +194,81 @@ void SetWndText(HWND hwnd, const std::string& s)
   if (rec) rec->lastWndText = s;
 }
 
-void SaveDockState(HWND hwnd)
+bool QueryDockState(HWND hwnd, bool* outFloat, int* outIdx)
 {
-  bool ff = false; int ii = -1;
+  bool f = false;
+  int i = -1;
+  if (!outFloat) outFloat = &f;
+  if (!outIdx) outIdx = &i;
+
   HWND cand[3] = { hwnd, GetParent(hwnd), GetAncestor(hwnd, GA_ROOT) };
   for (int k = 0; k < 3; ++k) {
-    HWND h = cand[k]; if (!h) continue;
-    bool f = false;
-    int i = DockIsChildOfDock ? DockIsChildOfDock(h, &f) : -1;
-    if (i >= 0) { g_last_dock_idx = i; g_last_dock_float = f; return; }
+    HWND h = cand[k];
+    if (!h) continue;
+    bool ff = false;
+    int ii = DockIsChildOfDock ? DockIsChildOfDock(h, &ff) : -1;
+    if (ii >= 0) {
+      *outFloat = ff;
+      *outIdx = ii;
+      return true;
+    }
   }
-  g_last_dock_idx = -1; g_last_dock_float = false;
+
+  *outFloat = false;
+  *outIdx = -1;
+  return false;
+}
+
+void SaveDockState(HWND hwnd)
+{
+  bool ff = false;
+  int ii = -1;
+  if (QueryDockState(hwnd, &ff, &ii)) {
+    g_last_dock_idx = ii;
+    g_last_dock_float = ff;
+    WebViewInstanceRecord* rec = GetInstanceByHwnd(hwnd);
+    if (rec) {
+      rec->lastDockIdx = ii;
+      rec->lastDockFloat = ff;
+    }
+    return;
+  }
+
+  g_last_dock_idx = -1;
+  g_last_dock_float = false;
+  WebViewInstanceRecord* rec = GetInstanceByHwnd(hwnd);
+  if (rec) {
+    rec->lastDockIdx = -1;
+    rec->lastDockFloat = false;
+  }
+}
+
+void CaptureFloatingBounds(HWND hwnd)
+{
+  if (!hwnd || !IsWindow(hwnd)) return;
+
+  bool isFloat = false;
+  int dockIdx = -1;
+  if (QueryDockState(hwnd, &isFloat, &dockIdx)) return;
+
+  RECT rr{};
+  GetWindowRect(hwnd, &rr);
+  const int w = rr.right - rr.left;
+  const int h = rr.bottom - rr.top;
+  if (w < 200 || h < 120) return;
+
+  WebViewInstanceRecord* rec = GetInstanceByHwnd(hwnd);
+  if (!rec) {
+    const std::string fallbackId = g_instanceId.empty() ? std::string("wv_default") : g_instanceId;
+    rec = GetInstanceById(fallbackId);
+  }
+  if (!rec) return;
+
+  rec->hasLastFloatBounds = true;
+  rec->lastFloatX = rr.left;
+  rec->lastFloatY = rr.top;
+  rec->lastFloatW = w;
+  rec->lastFloatH = h;
 }
 
 void SetTabTitleInplace(HWND hwnd, const std::string& tabCaption)
@@ -249,6 +313,11 @@ inline void SafePluginRegisterNull(const char* name)
 
 void PlatformMakeTopLevel(HWND hwnd)
 {
+  WebViewInstanceRecord* rec = GetInstanceByHwnd(hwnd);
+  if (!rec) {
+    const std::string fallbackId = g_instanceId.empty() ? std::string("wv_default") : g_instanceId;
+    rec = GetInstanceById(fallbackId);
+  }
 #ifdef _WIN32
   LONG_PTR st  = GetWindowLongPtr(hwnd, GWL_STYLE);
   LONG_PTR exs = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
@@ -257,27 +326,45 @@ void PlatformMakeTopLevel(HWND hwnd)
   SetWindowLongPtr(hwnd, GWL_EXSTYLE, exs & ~WS_EX_TOOLWINDOW);
   SetParent(hwnd, NULL);
   RECT rr{}; GetWindowRect(hwnd, &rr);
+  int x = rr.left, y = rr.top;
   int w = rr.right - rr.left, h = rr.bottom - rr.top;
+  if (rec && rec->hasLastFloatBounds && rec->lastFloatW >= 200 && rec->lastFloatH >= 120) {
+    x = rec->lastFloatX;
+    y = rec->lastFloatY;
+    w = rec->lastFloatW;
+    h = rec->lastFloatH;
+  }
   if (w < 200 || h < 120) { w = 900; h = 600; }
-  SetWindowPos(hwnd, NULL, rr.left, rr.top, w, h,
+  SetWindowPos(hwnd, NULL, x, y, w, h,
                SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
   ShowWindow(hwnd, SW_SHOWNORMAL);
   SetForegroundWindow(hwnd);
+  CaptureFloatingBounds(hwnd);
 #else
   // ШАГ 1: отстыковать от дока
   SetParent(hwnd, NULL);
   // ШАГ 2: размеры/позиция
   RECT r; GetWindowRect(hwnd, &r);
+  int x = r.left, y = r.top;
   int w = r.right - r.left, h = r.bottom - r.top;
+  if (rec && rec->hasLastFloatBounds && rec->lastFloatW >= 200 && rec->lastFloatH >= 120) {
+    x = rec->lastFloatX;
+    y = rec->lastFloatY;
+    w = rec->lastFloatW;
+    h = rec->lastFloatH;
+  }
   if (w < 200 || h < 120) { w = 900; h = 600; }
 
-  RECT reaper_r; GetWindowRect(g_hwndParent, &reaper_r);
-  int x = reaper_r.left + (reaper_r.right - reaper_r.left - w) / 2;
-  int y = reaper_r.top  + (reaper_r.bottom - reaper_r.top - h) / 2;
+  if (!(rec && rec->hasLastFloatBounds && rec->lastFloatW >= 200 && rec->lastFloatH >= 120)) {
+    RECT reaper_r; GetWindowRect(g_hwndParent, &reaper_r);
+    x = reaper_r.left + (reaper_r.right - reaper_r.left - w) / 2;
+    y = reaper_r.top  + (reaper_r.bottom - reaper_r.top - h) / 2;
+  }
 
   SetWindowPos(hwnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_SHOWWINDOW);
   ShowWindow(hwnd, SW_SHOW);
   SetForegroundWindow(hwnd);
+  CaptureFloatingBounds(hwnd);
 
   // ШАГ 3: пост-фикс стиля (см. обработчик WM_SWELL_POST_UNDOCK_FIXSTYLE)
   PostMessage(hwnd, WM_SWELL_POST_UNDOCK_FIXSTYLE, 0, 0);

@@ -55,6 +55,25 @@ export function appendUniqueItemsByUuid<T extends { uuid: string }>(
     return nextItems.filter((item) => !existingItemIds.has(item.uuid))
 }
 
+export function filterItemsByExcludedTags<
+    T extends { tags?: Array<{ uuid?: string | null }> },
+>(items: T[], excludedTagIds: string[]) {
+    const excludedTagIdSet = new Set(
+        excludedTagIds.map((tagId) => tagId.trim()).filter(Boolean),
+    )
+
+    if (excludedTagIdSet.size === 0) {
+        return items
+    }
+
+    return items.filter(
+        (item) =>
+            !item.tags?.some((tag) =>
+                excludedTagIdSet.has(tag.uuid?.trim() ?? ""),
+            ),
+    )
+}
+
 export function clampBpmValue(
     nextBpm: number,
     minBpm: number,

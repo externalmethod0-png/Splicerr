@@ -15,7 +15,9 @@ std::string  Narrow(const std::wstring& w);
 
 std::string ExtractDomainFromUrl(const std::string& url);
 void SetWndText(HWND hwnd, const std::string& s);
+bool QueryDockState(HWND hwnd, bool* outFloat, int* outIdx);
 void SaveDockState(HWND hwnd);
+void CaptureFloatingBounds(HWND hwnd);
 void SetTabTitleInplace(HWND hwnd, const std::string& tabCaption);
 
 // реализованы в helpers.mm
