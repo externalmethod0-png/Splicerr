@@ -17,16 +17,16 @@
         saveConfig,
         settingsDialog,
         updateTheme,
-        getEffectiveSamplesDir,
     } from "$lib/shared/config.svelte"
     import Slider from "$lib/components/ui/slider/slider.svelte"
     import { open as openDialog } from "@tauri-apps/plugin-dialog"
     import ThemeSelect from "./theme-select.svelte"
+    import KeySelect from "$lib/components/key-select.svelte"
     import Switch from "$lib/components/ui/switch/switch.svelte"
     import * as Select from "$lib/components/ui/select/index"
 
     let flashbangAudio = $state<HTMLAudioElement>(null!)
-    let samplesDirDraft = $state(config.samples_dir_custom ?? "")
+    let samplesDirDraft = $state(config.samples_dir ?? "")
     let samplesDirDraftValid = $state<boolean | null>(null)
 
     const downloadModeOptions = [
@@ -43,40 +43,47 @@
         },
     ] as const
 
-    const samplesDirModeOptions = [
-        {
-            description: "Use Splicerr's default library folder.",
-            label: "Default",
-            value: "default",
-        },
-        {
-            description: "Use the current project's Media/Splicerr folder; unsaved projects fall back to Default.",
-            label: "Project Media",
-            value: "project",
-        },
-        {
-            description: "Choose a custom permanent folder.",
-            label: "Custom Path",
-            value: "custom",
-        },
-    ] as const
-
     const downloadModeLabel = $derived(
         downloadModeOptions.find(
             (option) => option.value === config.download_mode,
         )?.label ?? "Basic",
     )
 
-    const samplesDirModeLabel = $derived(
-        samplesDirModeOptions.find(
-            (option) => option.value === config.samples_dir_mode,
-        )?.label ?? "Default",
+    const loopFitKeyModeOptions = [
+        {
+            description:
+                "Transpose only when the project key is detected confidently. Never asks.",
+            label: "Auto",
+            value: "auto",
+        },
+        {
+            description:
+                "Ask once per project when the key cannot be detected. The prompt can be skipped.",
+            label: "Ask when unsure",
+            value: "ask",
+        },
+        {
+            description: "Always transpose to the key chosen below.",
+            label: "Fixed project key",
+            value: "fixed",
+        },
+        {
+            description: "Never transpose. Match the project tempo only.",
+            label: "Tempo only",
+            value: "off",
+        },
+    ] as const
+
+    const loopFitKeyModeLabel = $derived(
+        loopFitKeyModeOptions.find(
+            (option) => option.value === config.loop_fit_key_mode,
+        )?.label ?? "Auto",
     )
 
     const showSamplesDirWarning = $derived(
-        config.samples_dir_mode === "custom" && (samplesDirDraftValid == null
+        samplesDirDraftValid == null
             ? !isSamplesDirValid()
-            : !samplesDirDraftValid),
+            : !samplesDirDraftValid,
     )
 
     $effect(() => {
@@ -84,7 +91,7 @@
             return
         }
 
-        samplesDirDraft = config.samples_dir_custom ?? ""
+        samplesDirDraft = config.samples_dir ?? ""
         samplesDirDraftValid = null
     })
 
@@ -103,22 +110,16 @@
         const nextSamplesDir = samplesDirDraft.trim()
         const normalizedSamplesDir = nextSamplesDir || null
 
-        if (config.samples_dir_custom === normalizedSamplesDir) {
-            samplesDirDraft = config.samples_dir_custom ?? ""
+        if (config.samples_dir === normalizedSamplesDir) {
+            samplesDirDraft = config.samples_dir ?? ""
             samplesDirDraftValid = null
             return
         }
 
-        config.samples_dir_custom = normalizedSamplesDir
+        config.samples_dir = normalizedSamplesDir
         await saveConfig()
-        samplesDirDraft = config.samples_dir_custom ?? ""
+        samplesDirDraft = config.samples_dir ?? ""
         samplesDirDraftValid = null
-    }
-
-    async function onSamplesDirModeChange(value: string) {
-        config.samples_dir_mode = value as typeof config.samples_dir_mode
-        config.samples_dir = await getEffectiveSamplesDir()
-        await saveConfig()
     }
 </script>
 
@@ -133,55 +134,20 @@
         <Dialog.Header>
             <Dialog.Title>Settings</Dialog.Title>
         </Dialog.Header>
-        <div class="flex flex-col gap-4 py-4 max-h-[80vh] overflow-y-auto px-1">
+        <div class="flex flex-col gap-4 py-4">
             <div class="flex flex-col gap-2">
-                <Label for="samplesDirMode">Download Location</Label>
+                <Label for="fileInput">Samples Directory</Label>
                 <p class="text-muted-foreground text-sm">
-                    Choose where Splicerr will save WAVs. Samples are kept in one folder with metadata in the filename.
+                    This is where Splicerr will place the Packs & Samples you
+                    download.
                 </p>
-                <Select.Root
-                    type="single"
-                    value={config.samples_dir_mode}
-                    onValueChange={onSamplesDirModeChange}
-                >
-                    <Select.Trigger id="samplesDirMode" class="w-full justify-between">
-                        {samplesDirModeLabel}
-                    </Select.Trigger>
-                    <Select.Content>
-                        <Select.Group>
-                            {#each samplesDirModeOptions as option}
-                                <Select.Item
-                                    value={option.value}
-                                    label={option.label}
-                                >
-                                    <div class="flex flex-col">
-                                        <span>{option.label}</span>
-                                        <span class="text-xs text-muted-foreground">
-                                            {option.description}
-                                        </span>
-                                    </div>
-                                </Select.Item>
-                            {/each}
-                        </Select.Group>
-                    </Select.Content>
-                </Select.Root>
-                {#if config.samples_dir}
-                    <p class="text-muted-foreground text-xs break-all">
-                        Current path: {config.samples_dir}
-                    </p>
-                {/if}
-            </div>
-
-            {#if config.samples_dir_mode === "custom"}
-            <div class="flex flex-col gap-2">
-                <Label for="fileInput">Custom Samples Directory</Label>
                 <div class="flex gap-2">
                     <Input
                         type="text"
                         class={showSamplesDirWarning
                             ? "border-warn focus-visible:border-warn focus-visible:outline-warn"
                             : ""}
-                        placeholder="e.g. D:\Samples\Splicerr"
+                        placeholder="e.g. .../REAPER Media/Splicerr"
                         bind:value={samplesDirDraft}
                         oninput={() => {
                             void validateSamplesDirDraft()
@@ -197,7 +163,7 @@
 
                             if (event.key === "Escape") {
                                 event.preventDefault()
-                                samplesDirDraft = config.samples_dir_custom ?? ""
+                                samplesDirDraft = config.samples_dir ?? ""
                                 samplesDirDraftValid = null
                             }
                         }}
@@ -212,7 +178,7 @@
                                 directory: true,
                             }).then((path) => {
                                 if (path) {
-                                    config.samples_dir_custom = path
+                                    config.samples_dir = path
                                     samplesDirDraft = path
                                     samplesDirDraftValid = null
                                     saveConfig()
@@ -221,19 +187,16 @@
                         }}><FolderOpen /></Button
                     >
                 </div>
-                {#if showSamplesDirWarning}
                 <div
                     class={cn(
-                        "flex gap-2 items-center text-warn text-sm"
+                        "flex gap-2 items-center text-warn text-sm",
+                        !showSamplesDirWarning && "opacity-0"
                     )}
                 >
                     <TriangleAlert size="16" />
                     Enter a valid absolute directory path.
                 </div>
-                {/if}
             </div>
-            {/if}
-
             <div class="flex flex-col gap-2">
                 <Label for="downloadMode">Download Mode</Label>
                 <p class="text-muted-foreground text-sm">
@@ -269,6 +232,64 @@
                     </Select.Content>
                 </Select.Root>
             </div>
+            {#if config.download_mode === "fit_loops"}
+                <div class="flex flex-col gap-2">
+                    <Label for="loopFitKeyMode">Loop Fit: Key Matching</Label>
+                    <p class="text-muted-foreground text-sm">
+                        Loop tempo is always matched to the project. This only
+                        controls whether Splicerr also transposes the loop.
+                    </p>
+                    <Select.Root
+                        type="single"
+                        value={config.loop_fit_key_mode}
+                        onValueChange={(value) => {
+                            config.loop_fit_key_mode =
+                                value as typeof config.loop_fit_key_mode
+                            saveConfig()
+                        }}
+                    >
+                        <Select.Trigger
+                            id="loopFitKeyMode"
+                            class="w-full justify-between"
+                        >
+                            {loopFitKeyModeLabel}
+                        </Select.Trigger>
+                        <Select.Content>
+                            <Select.Group>
+                                {#each loopFitKeyModeOptions as option}
+                                    <Select.Item
+                                        value={option.value}
+                                        label={option.label}
+                                    >
+                                        <div class="flex flex-col">
+                                            <span>{option.label}</span>
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                {option.description}
+                                            </span>
+                                        </div>
+                                    </Select.Item>
+                                {/each}
+                            </Select.Group>
+                        </Select.Content>
+                    </Select.Root>
+                    {#if config.loop_fit_key_mode === "fixed"}
+                        <div class="flex items-center gap-2">
+                            <KeySelect
+                                bind:key={config.loop_fit_key}
+                                bind:chord_type={config.loop_fit_chord_type}
+                                onselect={saveConfig}
+                            />
+                            <span class="text-muted-foreground text-sm">
+                                {config.loop_fit_key
+                                    ? "Loops are transposed to this key."
+                                    : "Choose a key, otherwise tempo only."}
+                            </span>
+                        </div>
+                    {/if}
+                </div>
+            {/if}
             <div class="flex flex-col gap-2">
                 <Label for="themeSelect">Theme</Label>
                 <div class="flex gap-2">
@@ -366,7 +387,7 @@
                 &nbsp;&&nbsp;
                 <ExternalLink
                     to="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-                    class="text-primary">love</ExternalLink
+                    class="text-2xl align-middle">❤️</ExternalLink
                 >
                 &nbsp;by&nbsp;
                 <ExternalLink

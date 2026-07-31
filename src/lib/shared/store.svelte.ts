@@ -19,10 +19,8 @@ import { loading } from "./loading.svelte"
 import {
     appendUniqueItemsByUuid,
     dedupeItemsByUuid,
-    filterItemsByExcludedTags,
     resolveAssetFetchPlan,
 } from "./release-logic"
-import { raceWithAbort, throwIfAborted } from "./cancellation"
 
 export const DEFAULT_SORT = "relevance"
 export const PER_PAGE = 50
@@ -31,7 +29,6 @@ export interface AssetQuerySnapshot {
     asset_category_slug: AssetCategorySlug | null
     bpm: string | null
     chord_type: ChordType | null
-    excluded_tags: string[]
     key: Key | null
     max_bpm: number | null
     min_bpm: number | null
@@ -39,22 +36,7 @@ export interface AssetQuerySnapshot {
     query: string
     random_seed: string
     sort: AssetSortType
-    tag_labels: Record<string, string>
     tags: string[]
-}
-
-export interface CollectSampleAssetsProgress {
-    collected: number
-    page: number
-    requested: number
-    totalPages: number
-    totalRecords: number
-}
-
-export interface AssetTagOption {
-    count?: number
-    id: string
-    label: string
 }
 
 export const randomSeed = () =>
@@ -64,7 +46,6 @@ export const dataStore = $state({
     sampleAssets: [] as SampleAsset[],
     descrambledSamples: new Map<string, string>(),
     tags: [] as string[],
-    excluded_tags: [] as string[],
     tag_summary: [] as TagSummaryEntry[],
     total_records: 0,
 })
@@ -106,7 +87,6 @@ const queryIdentity = $derived({
     order: queryStore.order,
     random_seed: queryStore.random_seed,
     tags: dataStore.tags,
-    excluded_tags: dataStore.excluded_tags,
     asset_category_slug: queryStore.asset_category_slug,
     bpm: queryStore.bpm?.toString(),
     min_bpm: queryStore.min_bpm,
@@ -115,41 +95,11 @@ const queryIdentity = $derived({
     chord_type: queryStore.chord_type,
 })
 
-function findKnownTagLabel(tagId: string) {
-    const summaryTag = dataStore.tag_summary.find(
-        (entry) => entry.tag.uuid === tagId,
-    )?.tag
-    if (summaryTag) {
-        return summaryTag.label
-    }
-
-    for (const sampleAsset of dataStore.sampleAssets) {
-        const sampleTag = sampleAsset.tags.find((tag) => tag.uuid === tagId)
-        if (sampleTag) {
-            return sampleTag.label
-        }
-    }
-
-    return tagId
-}
-
-function createTagLabelSnapshot(tagIds: string[]) {
-    return Object.fromEntries(
-        [...new Set(tagIds)].map((tagId) => [
-            tagId,
-            findKnownTagLabel(tagId),
-        ]),
-    )
-}
-
 export function createAssetQuerySnapshot(): AssetQuerySnapshot {
-    const activeTagIds = [...dataStore.tags, ...dataStore.excluded_tags]
-
     return {
         asset_category_slug: queryStore.asset_category_slug,
         bpm: queryStore.bpm?.toString() ?? null,
         chord_type: queryStore.chord_type,
-        excluded_tags: [...dataStore.excluded_tags],
         key: queryStore.key,
         max_bpm: queryStore.max_bpm,
         min_bpm: queryStore.min_bpm,
@@ -157,7 +107,6 @@ export function createAssetQuerySnapshot(): AssetQuerySnapshot {
         query: queryStore.query,
         random_seed: queryStore.random_seed,
         sort: queryStore.sort,
-        tag_labels: createTagLabelSnapshot(activeTagIds),
         tags: [...dataStore.tags],
     }
 }
@@ -171,103 +120,33 @@ let currentQueryIdentity = ""
 const inFlightDescrambles = new Map<string, Promise<string>>()
 const inFlightPlayablePreviews = new Map<string, Promise<string>>()
 
-function createSamplesSearchVariables<
-    T extends { excluded_tags?: string[]; tag_labels?: Record<string, string> },
->(query: T) {
-    const variables = { ...query }
-    delete variables.excluded_tags
-    delete variables.tag_labels
-    return variables
-}
-
 export async function fetchAssetSearchPage(
     query: AssetQuerySnapshot,
     page: number,
     limit: number = PER_PAGE,
-    options: { signal?: AbortSignal } = {},
 ) {
-    throwIfAborted(options.signal)
     const response = await querySplice(SamplesSearch, {
-        ...createSamplesSearchVariables(query),
+        ...query,
         limit,
         page,
-    }, {
-        signal: options.signal,
     })
-    throwIfAborted(options.signal)
     const searchResult = (response as SamplesSearchResponse)?.data?.assetsSearch
 
     if (!searchResult) {
         throw new Error("Splice did not return an assetsSearch payload")
     }
 
-    const sourceItems = dedupeItemsByUuid(searchResult.items)
-
     return {
         currentPage: searchResult.pagination_metadata.currentPage,
-        items: filterItemsByExcludedTags(sourceItems, query.excluded_tags),
-        sourceItemCount: sourceItems.length,
+        items: dedupeItemsByUuid(searchResult.items),
         totalPages: searchResult.pagination_metadata.totalPages,
         totalRecords: searchResult.response_metadata.records,
     }
 }
 
-export async function fetchTagOptionsForQuery(
-    query: AssetQuerySnapshot,
-    options: { signal?: AbortSignal } = {},
-): Promise<AssetTagOption[]> {
-    throwIfAborted(options.signal)
-    const lookupQuery: AssetQuerySnapshot = {
-        ...query,
-        excluded_tags: [],
-        tag_labels: {},
-        tags: [],
-    }
-    const response = await querySplice(SamplesSearch, {
-        ...createSamplesSearchVariables(lookupQuery),
-        limit: PER_PAGE,
-        page: 1,
-    }, {
-        signal: options.signal,
-    })
-    throwIfAborted(options.signal)
-    const searchResult = (response as SamplesSearchResponse)?.data?.assetsSearch
-
-    if (!searchResult) {
-        throw new Error("Splice did not return an assetsSearch payload")
-    }
-
-    const tagOptions = new Map<string, AssetTagOption>()
-    searchResult.tag_summary.forEach((entry) => {
-        tagOptions.set(entry.tag.uuid, {
-            count: entry.count,
-            id: entry.tag.uuid,
-            label: entry.tag.label,
-        })
-    })
-    searchResult.items.forEach((sampleAsset) => {
-        sampleAsset.tags.forEach((tag) => {
-            if (!tagOptions.has(tag.uuid)) {
-                tagOptions.set(tag.uuid, {
-                    id: tag.uuid,
-                    label: tag.label,
-                })
-            }
-        })
-    })
-
-    return [...tagOptions.values()].sort((left, right) =>
-        left.label.localeCompare(right.label),
-    )
-}
-
 export async function collectSampleAssetsForQuery(
     query: AssetQuerySnapshot,
     requestedCount: number,
-    options: {
-        onProgress?: (progress: CollectSampleAssetsProgress) => void
-        signal?: AbortSignal
-    } = {},
 ) {
     const targetCount = Math.max(1, Math.floor(requestedCount))
     const collectedItems: SampleAsset[] = []
@@ -277,11 +156,7 @@ export async function collectSampleAssetsForQuery(
     let totalRecords = 0
 
     while (currentPage <= totalPages && collectedItems.length < targetCount) {
-        throwIfAborted(options.signal)
-        const pageResult = await fetchAssetSearchPage(query, currentPage, PER_PAGE, {
-            signal: options.signal,
-        })
-        throwIfAborted(options.signal)
+        const pageResult = await fetchAssetSearchPage(query, currentPage)
 
         totalPages = pageResult.totalPages
         totalRecords = pageResult.totalRecords
@@ -299,17 +174,9 @@ export async function collectSampleAssetsForQuery(
             }
         }
 
-        if (pageResult.sourceItemCount === 0) {
+        if (pageResult.items.length === 0) {
             break
         }
-
-        options.onProgress?.({
-            collected: collectedItems.length,
-            page: currentPage,
-            requested: targetCount,
-            totalPages,
-            totalRecords,
-        })
 
         currentPage += 1
     }
@@ -336,7 +203,7 @@ export const fetchAssets = () => {
     loading.assets = true
 
     querySplice(SamplesSearch, {
-        ...createSamplesSearchVariables(queryIdentity),
+        ...queryIdentity,
         page: requestedPage,
         limit: PER_PAGE,
     })
@@ -348,10 +215,7 @@ export const fetchAssets = () => {
                 throw new Error("Splice did not return an assetsSearch payload")
             }
 
-            const nextSampleAssets = filterItemsByExcludedTags(
-                dedupeItemsByUuid(searchResult.items),
-                queryIdentity.excluded_tags,
-            )
+            const nextSampleAssets = dedupeItemsByUuid(searchResult.items)
             const identityAfterFetch = JSON.stringify(queryIdentity)
 
             if (identityBeforeFetch != identityAfterFetch) {
@@ -399,14 +263,6 @@ export const fetchAssets = () => {
 }
 
 export async function getDescrambledSampleURL(sampleAsset: SampleAsset) {
-    return await getDescrambledSampleURLWithOptions(sampleAsset)
-}
-
-export async function getDescrambledSampleURLWithOptions(
-    sampleAsset: SampleAsset,
-    options: { signal?: AbortSignal } = {},
-) {
-    throwIfAborted(options.signal)
     const existingBlobURL = dataStore.descrambledSamples.get(sampleAsset.uuid)
     if (existingBlobURL) {
         console.info("Reusing descrambled sample blob")
@@ -416,7 +272,7 @@ export async function getDescrambledSampleURLWithOptions(
     const existingDescramble = inFlightDescrambles.get(sampleAsset.uuid)
     if (existingDescramble) {
         console.info("Reusing in-flight descramble")
-        return await raceWithAbort(existingDescramble, options.signal)
+        return await existingDescramble
     }
 
     const nextDescramble = (async () => {
@@ -429,11 +285,7 @@ export async function getDescrambledSampleURLWithOptions(
                 throw new Error("Sample preview URL is missing")
             }
 
-            throwIfAborted(options.signal)
-            const response = await fetch(previewUrl, {
-                signal: options.signal,
-            })
-            throwIfAborted(options.signal)
+            const response = await fetch(previewUrl)
             if (!response.ok) {
                 throw new Error(
                     `Sample preview request failed with status ${response.status}`,
@@ -441,18 +293,11 @@ export async function getDescrambledSampleURLWithOptions(
             }
 
             const data = new Uint8Array(await response.arrayBuffer())
-            throwIfAborted(options.signal)
             const descrambledData = descrambleSample(data)
-            throwIfAborted(options.signal)
             const blob = new Blob([descrambledData], {
                 type: "audio/mp3",
             })
             const blobURL = window.URL.createObjectURL(blob)
-
-            if (options.signal?.aborted) {
-                window.URL.revokeObjectURL(blobURL)
-                throwIfAborted(options.signal)
-            }
 
             dataStore.descrambledSamples.set(sampleAsset.uuid, blobURL)
 
@@ -466,7 +311,7 @@ export async function getDescrambledSampleURLWithOptions(
     })()
 
     inFlightDescrambles.set(sampleAsset.uuid, nextDescramble)
-    return await raceWithAbort(nextDescramble, options.signal)
+    return await nextDescramble
 }
 
 export async function getPlayableSampleURL(sampleAsset: SampleAsset) {

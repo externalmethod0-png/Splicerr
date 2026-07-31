@@ -1,9 +1,18 @@
 import type { SampleAsset, ChordType, Key } from "$lib/splice/types"
 
-import { SoundTouch, SimpleFilter, WebAudioBufferSource } from "soundtouchjs"
-
 import { config } from "$lib/shared/config.svelte"
-import { keys } from "$lib/shared/store.svelte"
+import {
+    buildLoopFitSuffix,
+    getPitchShiftSemitones,
+    isAutoDetectedKeyReliable,
+    normalizeChordType,
+    normalizeKeyName,
+    normalizeTempoBpm,
+    resolveFittedFrameCount,
+    resolveTempoRatio,
+    shouldFitTempo,
+} from "$lib/shared/loop-fit-math"
+import { renderLoopFitAudio } from "$lib/shared/loop-fit-render"
 import { getLoopFitContext } from "../../shims/native-bridge"
 
 export interface LoopFitSelection {
@@ -12,14 +21,20 @@ export interface LoopFitSelection {
 }
 
 export interface LoopFitRenderPlan {
+    fitKey: boolean
+    fitTempo: boolean
     mode: "basic" | "fit_loops"
+    notice: string | null
     pitchSemitones: number
+    sourceTempoBpm: number | null
     suffix: string
     targetChordType: ChordType | null
     targetKey: Key | null
     targetTempoBpm: number | null
     tempoRatio: number
 }
+
+type LoopFitContext = Awaited<ReturnType<typeof getLoopFitContext>>
 
 export const loopFitKeyDialog = $state({
     confidence: 0,
@@ -35,66 +50,15 @@ export const loopFitKeyDialog = $state({
     suggestedKey: null as Key | null,
 })
 
-const keyOverrideCache = new Map<string, LoopFitSelection>()
+/** Last reason a loop was saved without fitting, surfaced in the browser footer. */
+export const loopFitStatus = $state({ notice: "" })
 
-const MIN_AUTO_KEY_CONFIDENCE = 0.22
-const MIN_AUTO_KEY_NOTE_COUNT = 6
-const SOUND_TOUCH_BLOCK_SIZE = 4096
-
-const keyIndexMap = new Map(keys.map((key, index) => [key.toUpperCase(), index]))
-
-type BufferLike = {
-    getChannelData: (channelIndex: number) => Float32Array
-    numberOfChannels: number
-}
-
-function normalizeKeyName(value: string | null | undefined): Key | null {
-    const normalized = value?.trim().toUpperCase()
-    if (!normalized) {
-        return null
-    }
-
-    if (keyIndexMap.has(normalized)) {
-        return normalized as Key
-    }
-
-    const flatMap: Record<string, Key> = {
-        DB: "C#",
-        EB: "D#",
-        GB: "F#",
-        AB: "G#",
-        BB: "A#",
-    }
-
-    return flatMap[normalized] ?? null
-}
-
-function normalizeChordType(value: string | null | undefined): ChordType | null {
-    const normalized = value?.trim().toLowerCase()
-    if (normalized === "major" || normalized === "maj") {
-        return "major"
-    }
-
-    if (normalized === "minor" || normalized === "min") {
-        return "minor"
-    }
-
-    return null
-}
+// Remembers what the user answered per project, including an explicit skip, so
+// the prompt never reappears for every single loop in a session.
+const keyDecisionCache = new Map<string, LoopFitSelection | null>()
 
 function buildProjectKeyCacheKey(projectPath: string | null | undefined) {
     return projectPath?.trim().toLowerCase() || "__active_project__"
-}
-
-function isAutoDetectedKeyReliable(context: Awaited<ReturnType<typeof getLoopFitContext>>) {
-    if (!context?.key) {
-        return false
-    }
-
-    return (
-        context.confidence >= MIN_AUTO_KEY_CONFIDENCE &&
-        context.noteCount >= MIN_AUTO_KEY_NOTE_COUNT
-    )
 }
 
 function formatProjectKeyLabel(
@@ -111,63 +75,72 @@ function formatProjectKeyLabel(
     return `${key}${suffix} (${confidencePercent}% confidence)`
 }
 
-export function cancelLoopFitKeyPrompt() {
+function resolveKeyPrompt(selection: LoopFitSelection | null) {
     const resolver = loopFitKeyDialog.resolve
     loopFitKeyDialog.open = false
     loopFitKeyDialog.resolve = null
     loopFitKeyDialog.error = ""
-    if (resolver) {
-        resolver(null)
-    }
-}
 
-export function confirmLoopFitKeyPrompt() {
-    if (!loopFitKeyDialog.selectedKey || !loopFitKeyDialog.resolve) {
-        loopFitKeyDialog.error = "Choose a target key before continuing."
-        return
-    }
-
-    const selection: LoopFitSelection = {
-        chordType: loopFitKeyDialog.selectedChordType,
-        key: loopFitKeyDialog.selectedKey,
-    }
-
-    keyOverrideCache.set(
+    keyDecisionCache.set(
         buildProjectKeyCacheKey(loopFitKeyDialog.projectPath),
         selection,
     )
 
-    const resolver = loopFitKeyDialog.resolve
-    loopFitKeyDialog.open = false
-    loopFitKeyDialog.resolve = null
-    loopFitKeyDialog.error = ""
-    resolver(selection)
+    resolver?.(selection)
+}
+
+/** Closing or cancelling the dialog keeps the download going with tempo-only fitting. */
+export function cancelLoopFitKeyPrompt() {
+    resolveKeyPrompt(null)
+}
+
+export function skipLoopFitKeyPrompt() {
+    resolveKeyPrompt(null)
+}
+
+export function confirmLoopFitKeyPrompt() {
+    if (!loopFitKeyDialog.selectedKey) {
+        loopFitKeyDialog.error =
+            "Choose a target key, or use Skip to match tempo only."
+        return
+    }
+
+    resolveKeyPrompt({
+        chordType: loopFitKeyDialog.selectedChordType,
+        key: loopFitKeyDialog.selectedKey,
+    })
+}
+
+export function clearLoopFitKeyDecisions() {
+    keyDecisionCache.clear()
 }
 
 async function requestLoopFitKeySelection(
-    context: Awaited<ReturnType<typeof getLoopFitContext>>,
+    context: LoopFitContext,
 ): Promise<LoopFitSelection | null> {
-    const cachedOverride = keyOverrideCache.get(
-        buildProjectKeyCacheKey(context?.projectPath),
-    )
-    if (cachedOverride) {
-        return cachedOverride
+    const cacheKey = buildProjectKeyCacheKey(context?.projectPath)
+    if (keyDecisionCache.has(cacheKey)) {
+        return keyDecisionCache.get(cacheKey) ?? null
     }
 
     return await new Promise<LoopFitSelection | null>((resolve) => {
         loopFitKeyDialog.projectPath = context?.projectPath ?? null
         loopFitKeyDialog.pendingProjectKey = formatProjectKeyLabel(
-            normalizeKeyName(context?.key),
+            normalizeKeyName(context?.key) as Key | null,
             normalizeChordType(context?.chordType),
             context?.confidence ?? 0,
         )
         loopFitKeyDialog.confidence = context?.confidence ?? 0
         loopFitKeyDialog.source = context?.source ?? "none"
-        loopFitKeyDialog.suggestedKey = normalizeKeyName(context?.key)
+        loopFitKeyDialog.suggestedKey = normalizeKeyName(
+            context?.key,
+        ) as Key | null
         loopFitKeyDialog.suggestedChordType = normalizeChordType(
             context?.chordType,
         )
-        loopFitKeyDialog.selectedKey = normalizeKeyName(context?.key)
+        loopFitKeyDialog.selectedKey = normalizeKeyName(
+            context?.key,
+        ) as Key | null
         loopFitKeyDialog.selectedChordType = normalizeChordType(
             context?.chordType,
         )
@@ -177,205 +150,153 @@ async function requestLoopFitKeySelection(
     })
 }
 
-function normalizeSemitoneDelta(delta: number) {
-    const wrapped = ((delta % 12) + 12) % 12
-    return wrapped > 6 ? wrapped - 12 : wrapped
+async function resolveTargetKey(
+    context: LoopFitContext,
+): Promise<LoopFitSelection | null> {
+    const keyMode = config.loop_fit_key_mode
+
+    if (keyMode === "off") {
+        return null
+    }
+
+    if (keyMode === "fixed") {
+        const fixedKey = normalizeKeyName(config.loop_fit_key) as Key | null
+        if (fixedKey) {
+            return {
+                chordType: normalizeChordType(config.loop_fit_chord_type),
+                key: fixedKey,
+            }
+        }
+    }
+
+    if (isAutoDetectedKeyReliable(context)) {
+        return {
+            chordType: normalizeChordType(context?.chordType),
+            key: normalizeKeyName(context?.key) as Key,
+        }
+    }
+
+    if (keyMode === "ask") {
+        return await requestLoopFitKeySelection(context)
+    }
+
+    // "auto" (and "fixed" without a configured key): never block the download,
+    // just leave the pitch untouched and match the tempo.
+    return null
 }
 
-function getPitchShiftSemitones(sourceKey: Key, targetKey: Key) {
-    const sourceIndex = keyIndexMap.get(sourceKey.toUpperCase())
-    const targetIndex = keyIndexMap.get(targetKey.toUpperCase())
+function buildBasicPlan(notice: string | null = null): LoopFitRenderPlan {
+    loopFitStatus.notice = notice ?? ""
 
-    if (sourceIndex == null || targetIndex == null) {
-        return 0
+    return {
+        fitKey: false,
+        fitTempo: false,
+        mode: "basic",
+        notice,
+        pitchSemitones: 0,
+        sourceTempoBpm: null,
+        suffix: "",
+        targetChordType: null,
+        targetKey: null,
+        targetTempoBpm: null,
+        tempoRatio: 1,
     }
-
-    return normalizeSemitoneDelta(targetIndex - sourceIndex)
-}
-
-function buildLoopFitSuffix(
-    tempoBpm: number | null,
-    targetKey: Key | null,
-    chordType: ChordType | null,
-) {
-    const parts = ["splicerr-fit"]
-
-    if (tempoBpm && Number.isFinite(tempoBpm)) {
-        parts.push(`${Math.round(tempoBpm)}bpm`)
-    }
-
-    if (targetKey) {
-        parts.push(targetKey.replace("#", "s"))
-    }
-
-    if (chordType) {
-        parts.push(chordType)
-    }
-
-    return `__${parts.join("_")}`
 }
 
 export async function buildLoopFitRenderPlan(
     sampleAsset: SampleAsset,
 ): Promise<LoopFitRenderPlan> {
     if (config.download_mode !== "fit_loops") {
-        return {
-            mode: "basic",
-            pitchSemitones: 0,
-            suffix: "",
-            targetChordType: null,
-            targetKey: null,
-            targetTempoBpm: null,
-            tempoRatio: 1,
-        }
+        return buildBasicPlan()
     }
 
     if (sampleAsset.asset_category_slug !== "loop") {
-        return {
-            mode: "basic",
-            pitchSemitones: 0,
-            suffix: "",
-            targetChordType: null,
-            targetKey: null,
-            targetTempoBpm: null,
-            tempoRatio: 1,
-        }
+        return buildBasicPlan()
     }
 
-    const sourceKey = normalizeKeyName(sampleAsset.key)
-    const sourceTempoBpm =
-        typeof sampleAsset.bpm === "number" && sampleAsset.bpm > 0
-            ? sampleAsset.bpm
-            : null
+    const sourceKey = normalizeKeyName(sampleAsset.key) as Key | null
+    const sourceTempoBpm = normalizeTempoBpm(sampleAsset.bpm)
 
-    if (!sourceKey || !sourceTempoBpm) {
-        return {
-            mode: "basic",
-            pitchSemitones: 0,
-            suffix: "",
-            targetChordType: null,
-            targetKey: null,
-            targetTempoBpm: null,
-            tempoRatio: 1,
-        }
+    if (!sourceKey && !sourceTempoBpm) {
+        return buildBasicPlan(
+            "This loop has no BPM or key metadata, so it was saved unchanged.",
+        )
     }
 
     const context = await getLoopFitContext()
-    if (!context?.tempoBpm || context.tempoBpm <= 0) {
-        throw new Error("Splicerr could not read the current project tempo.")
+    const projectTempoBpm = normalizeTempoBpm(context?.tempoBpm)
+
+    if (!projectTempoBpm && !sourceKey) {
+        return buildBasicPlan(
+            "Splicerr could not read the current project tempo, so the loop was saved unchanged.",
+        )
     }
 
-    let targetKey = normalizeKeyName(context.key)
-    let targetChordType = normalizeChordType(context.chordType)
+    const tempoRatio = resolveTempoRatio(projectTempoBpm, sourceTempoBpm)
+    const fitTempo = Boolean(sourceTempoBpm) && shouldFitTempo(tempoRatio)
 
-    if (!isAutoDetectedKeyReliable(context)) {
-        const manualSelection = await requestLoopFitKeySelection(context)
-        if (!manualSelection) {
-            throw new Error("Loop fit was cancelled because no target key was chosen.")
-        }
+    const targetSelection = sourceKey ? await resolveTargetKey(context) : null
+    const targetKey = targetSelection?.key ?? null
+    const targetChordType = targetSelection?.chordType ?? null
+    const pitchSemitones =
+        sourceKey && targetKey
+            ? getPitchShiftSemitones(sourceKey, targetKey)
+            : 0
+    const fitKey = pitchSemitones !== 0
 
-        targetKey = manualSelection.key
-        targetChordType = manualSelection.chordType
+    if (!fitTempo && !fitKey) {
+        const notice =
+            !projectTempoBpm && sourceTempoBpm
+                ? "Splicerr could not read the current project tempo, so the loop was saved unchanged."
+                : null
+        return buildBasicPlan(notice)
     }
 
-    const pitchSemitones = targetKey
-        ? getPitchShiftSemitones(sourceKey, targetKey)
-        : 0
+    loopFitStatus.notice = ""
 
     return {
+        fitKey,
+        fitTempo,
         mode: "fit_loops",
+        notice: null,
         pitchSemitones,
-        suffix: buildLoopFitSuffix(
-            context.tempoBpm,
-            targetKey,
+        sourceTempoBpm,
+        suffix: buildLoopFitSuffix({
+            fitKey,
+            fitTempo,
             targetChordType,
-        ),
+            targetKey,
+            tempoBpm: projectTempoBpm,
+        }),
         targetChordType,
         targetKey,
-        targetTempoBpm: context.tempoBpm,
-        tempoRatio: context.tempoBpm / sourceTempoBpm,
+        targetTempoBpm: projectTempoBpm,
+        tempoRatio,
     }
 }
 
-function concatChannelChunks(chunks: Float32Array[], totalLength: number) {
-    const result = new Float32Array(totalLength)
-    let offset = 0
-
-    for (const chunk of chunks) {
-        result.set(chunk, offset)
-        offset += chunk.length
-    }
-
-    return result
-}
-
-function buildBufferLike(channels: Float32Array[]): BufferLike {
-    return {
-        getChannelData(channelIndex: number) {
-            return channels[channelIndex] ?? channels[0]
-        },
-        numberOfChannels: channels.length,
-    }
-}
-
-export function renderLoopFitAudio(
-    channels: Float32Array[],
-    tempoRatio: number,
-    pitchSemitones: number,
+export function renderPlannedLoopFitAudio(
+    decoded: { channels: Float32Array[]; sampleRate: number },
+    plan: LoopFitRenderPlan,
 ) {
-    if (
-        channels.length === 0 ||
-        (!Number.isFinite(tempoRatio) || tempoRatio <= 0) ||
-        (Math.abs(tempoRatio - 1) < 0.0001 &&
-            Math.abs(pitchSemitones) < 0.0001)
-    ) {
-        return channels
+    if (plan.mode !== "fit_loops") {
+        return decoded.channels
     }
 
-    const soundTouch = new SoundTouch()
-    soundTouch.tempo = tempoRatio
-    soundTouch.pitchSemitones = pitchSemitones
+    const targetFrameCount = plan.fitTempo
+        ? resolveFittedFrameCount({
+              projectTempoBpm: plan.targetTempoBpm,
+              sampleRate: decoded.sampleRate,
+              sourceFrames: decoded.channels[0]?.length ?? 0,
+              sourceTempoBpm: plan.sourceTempoBpm,
+          })
+        : null
 
-    const filter = new SimpleFilter(
-        new WebAudioBufferSource(buildBufferLike(channels)),
-        soundTouch,
-    )
-
-    const leftChunks: Float32Array[] = []
-    const rightChunks: Float32Array[] = []
-    let totalFrames = 0
-
-    while (true) {
-        const block = new Float32Array(SOUND_TOUCH_BLOCK_SIZE * 2)
-        const extractedFrames = filter.extract(block, SOUND_TOUCH_BLOCK_SIZE)
-
-        if (extractedFrames <= 0) {
-            break
-        }
-
-        const left = new Float32Array(extractedFrames)
-        const right = new Float32Array(extractedFrames)
-
-        for (let frameIndex = 0; frameIndex < extractedFrames; frameIndex += 1) {
-            left[frameIndex] = block[frameIndex * 2]
-            right[frameIndex] = block[frameIndex * 2 + 1]
-        }
-
-        leftChunks.push(left)
-        rightChunks.push(right)
-        totalFrames += extractedFrames
-    }
-
-    if (totalFrames === 0) {
-        return channels
-    }
-
-    if (channels.length === 1) {
-        return [concatChannelChunks(leftChunks, totalFrames)]
-    }
-
-    return [
-        concatChannelChunks(leftChunks, totalFrames),
-        concatChannelChunks(rightChunks, totalFrames),
-    ]
+    return renderLoopFitAudio(decoded.channels, {
+        pitchSemitones: plan.pitchSemitones,
+        targetFrameCount,
+        tempoRatio: plan.fitTempo ? plan.tempoRatio : 1,
+    })
 }
+
+export { renderLoopFitAudio }

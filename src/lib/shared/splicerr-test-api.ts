@@ -119,7 +119,6 @@ async function waitForIdleAssets(timeoutMs: number) {
 
 function resetSearchState(query: string) {
     dataStore.tags = []
-    dataStore.excluded_tags = []
     queryStore.asset_category_slug = null
     queryStore.bpm = null
     queryStore.chord_type = null

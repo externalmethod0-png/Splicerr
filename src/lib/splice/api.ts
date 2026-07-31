@@ -73,9 +73,63 @@ export const SoundsSearchAutocomplete = {
 
 // ---------------------------------------------------------------
 
-const GRAPHQL_URL = "https://surfaces-graphql.splice.com/graphql"
+const SPLICE_GRAPHQL_ORIGIN = "https://surfaces-graphql.splice.com"
+const SPLICE_GRAPHQL_URL = `${SPLICE_GRAPHQL_ORIGIN}/graphql`
+const SAME_ORIGIN_GRAPHQL_PATH = "/graphql"
 
-import { fetch } from "@tauri-apps/plugin-http"
+function getGraphqlUrl() {
+    if (
+        typeof window !== "undefined" &&
+        window.location.origin === SPLICE_GRAPHQL_ORIGIN
+    ) {
+        return SAME_ORIGIN_GRAPHQL_PATH
+    }
+
+    return SPLICE_GRAPHQL_URL
+}
+
+let spliceOriginPrewarm: Promise<void> | null = null
+
+async function prewarmSpliceOrigin() {
+    if (
+        typeof document === "undefined" ||
+        typeof window === "undefined" ||
+        window.location.origin !== SPLICE_GRAPHQL_ORIGIN
+    ) {
+        return
+    }
+
+    if (spliceOriginPrewarm) {
+        return await spliceOriginPrewarm
+    }
+
+    spliceOriginPrewarm = new Promise((resolve) => {
+        const iframe = document.createElement("iframe")
+        let settled = false
+
+        const finish = () => {
+            if (settled) {
+                return
+            }
+
+            settled = true
+            window.clearTimeout(timeoutId)
+            iframe.remove()
+            resolve()
+        }
+
+        const timeoutId = window.setTimeout(finish, 2000)
+        iframe.onload = finish
+        iframe.onerror = finish
+        iframe.hidden = true
+        iframe.tabIndex = -1
+        iframe.setAttribute("aria-hidden", "true")
+        iframe.src = SAME_ORIGIN_GRAPHQL_PATH
+        document.body.append(iframe)
+    })
+
+    return await spliceOriginPrewarm
+}
 
 function cloneTemplateVariables<T>(variables: T): T {
     return JSON.parse(JSON.stringify(variables ?? {}))
@@ -83,8 +137,7 @@ function cloneTemplateVariables<T>(variables: T): T {
 
 export async function querySplice(
     template: QueryTemplate,
-    variables: typeof template.variables = {},
-    init: Pick<RequestInit, "signal"> = {},
+    variables: typeof template.variables = {}
 ) {
     const body = {
         operationName: template.operationName,
@@ -94,13 +147,16 @@ export async function querySplice(
     Object.assign(body.variables, variables)
     const startTime = Date.now()
     console.log("💌 Requesting", body)
-    const response = await fetch(GRAPHQL_URL, {
+    await prewarmSpliceOrigin()
+
+    const response = await fetch(getGraphqlUrl(), {
         method: "POST",
         body: JSON.stringify(body),
         headers: {
+            "apollo-require-preflight": "true",
             "Content-Type": "application/json",
+            "x-apollo-operation-name": body.operationName || "SamplesSearch",
         },
-        signal: init.signal,
     })
     if (!response.ok) {
         const errorText = await response.text()

@@ -124,8 +124,6 @@
                                 {@const active = dataStore.tags.includes(
                                     tag.uuid
                                 )}
-                                {@const excluded =
-                                    dataStore.excluded_tags.includes(tag.uuid)}
                                 {@const tag_summary_tag =
                                     dataStore.tag_summary.find(
                                         (t: any) => t.tag.uuid == tag.uuid
@@ -133,17 +131,11 @@
                                 <TagBadge
                                     label={tag.label}
                                     variant="ghost"
-                                    tone={excluded ? "negative" : "default"}
                                     class="px-1 py-0.5 h-auto"
                                     count={tag_summary_tag?.count ?? 0}
                                     onclick={() => {
                                         if (!active) {
                                             dataStore.tags.push(tag.uuid)
-                                            dataStore.excluded_tags =
-                                                dataStore.excluded_tags.filter(
-                                                    (tagId) =>
-                                                        tagId !== tag.uuid,
-                                                )
                                             // updateTagSummary()
                                             fetchAssets()
                                         }

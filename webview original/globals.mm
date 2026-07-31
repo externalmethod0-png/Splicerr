@@ -264,9 +264,7 @@ void SaveInstanceStateAll()
 	std::vector<std::string> staleIds;
 	if (GetExtState) staleIds = SplitPersistedIds(GetExtState(kPersistSection, kPersistInstancesKey));
 
-	// Closed windows are purged from memory before unload, so keep persisted ids
-	// unless a live record overwrites their state in this save pass.
-	std::vector<std::string> savedIds = staleIds;
+	std::vector<std::string> savedIds;
 	for (auto &kv : g_instances) {
 		WebViewInstanceRecord* r = kv.second.get();
 		if (!r) continue;
@@ -275,13 +273,21 @@ void SaveInstanceStateAll()
 		const std::string key = MakePersistKey(kv.first);
 		const std::string value = SerializeInstanceState(r);
 		SetExtState(kPersistSection, key.c_str(), value.c_str(), true);
-		if (!HasId(savedIds, kv.first)) savedIds.push_back(kv.first);
+		savedIds.push_back(kv.first);
 		LogF("[Persist] saved id='%s' wantDock=%d dockIdx=%d float=%d bounds=%d (%d,%d %dx%d)",
 			kv.first.c_str(), r->wantDockOnCreate, r->lastDockIdx, (int)r->lastDockFloat, (int)r->hasLastFloatBounds,
 			r->lastFloatX, r->lastFloatY, r->lastFloatW, r->lastFloatH);
 	}
 
 	SetExtState(kPersistSection, kPersistInstancesKey, JoinPersistedIds(savedIds).c_str(), true);
+	if (DeleteExtState) {
+		for (const auto& staleId : staleIds) {
+			if (!HasId(savedIds, staleId)) {
+				const std::string key = MakePersistKey(staleId);
+				DeleteExtState(kPersistSection, key.c_str(), true);
+			}
+		}
+	}
 }
 
 void LoadInstanceStateAll()

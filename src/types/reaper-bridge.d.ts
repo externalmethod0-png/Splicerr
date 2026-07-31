@@ -3,7 +3,6 @@ export interface SplicerrNativeHttpRequest {
     headers?: Record<string, string>
     method?: string
     responseType?: "arrayBuffer" | "text"
-    timeoutMs?: number
     url: string
 }
 
@@ -34,13 +33,6 @@ export interface SplicerrInsertTarget {
     cursorPosition: number
     projectPath: string | null
     trackGuid: string
-    trackIndex: number
-    trackName: string
-}
-
-export interface SplicerrPresetTrackRequest {
-    cursorPosition: number
-    sourceTrackGuid: string
     trackIndex: number
     trackName: string
 }
@@ -86,9 +78,6 @@ export interface SplicerrBridgeRuntime {
     FileWriteBinary?: (path: string, dataBase64: string) => Promise<boolean>
     FileWriteText?: (path: string, text: string) => Promise<boolean>
     CaptureInsertTarget?: () => Promise<SplicerrInsertTarget>
-    CreatePresetInsertTargets?: (
-        tracks: SplicerrPresetTrackRequest[],
-    ) => Promise<SplicerrInsertTarget[]>
     GetProjectPath?: () => Promise<string>
     GetLoopFitContext?: () => Promise<SplicerrLoopFitContext>
     GetSoundBrowserSnapshot?: () => Promise<{

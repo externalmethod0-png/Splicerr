@@ -44,7 +44,6 @@ namespace fs = std::filesystem;
 
 constexpr const char* kBridgeVersion = "embedded-splicerr-1";
 constexpr int kBridgeTimeoutMs = 10000;
-constexpr int kHttpBridgeTimeoutMs = 120000;
 constexpr size_t kHttpResponseLimitBytes = 32 * 1024 * 1024;
 constexpr const char* kProjectRootsExtSection = "Splicerr";
 constexpr const char* kProjectRootsExtKey = "project_roots_json";
@@ -85,13 +84,6 @@ struct InsertTargetSnapshot {
   double cursorPosition = 0.0;
   std::string projectPath;
   std::string trackGuid;
-  int trackIndex = 0;
-  std::string trackName;
-};
-
-struct PresetTrackRequest {
-  double cursorPosition = 0.0;
-  std::string sourceTrackGuid;
   int trackIndex = 0;
   std::string trackName;
 };
@@ -212,7 +204,6 @@ std::string JsonNumberOrNull(double value)
 }
 
 std::string GetElementString(const wdl_json_element* element);
-wdl_json_element* GetObjectItem(wdl_json_element* element, const char* name);
 std::vector<std::string> ReadPersistedProjectRoots();
 
 std::string ToLowerAscii(std::string value)
@@ -854,174 +845,6 @@ std::string BuildInsertTargetJson(const InsertTargetSnapshot& snapshot)
     "}";
 }
 
-std::string BuildInsertTargetArrayJson(const std::vector<InsertTargetSnapshot>& snapshots)
-{
-  std::string json = "[";
-
-  for (size_t index = 0; index < snapshots.size(); ++index)
-  {
-    if (index > 0)
-    {
-      json += ",";
-    }
-
-    json += BuildInsertTargetJson(snapshots[index]);
-  }
-
-  json += "]";
-  return json;
-}
-
-std::string BuildPresetTrackName(const std::string& trackName, int trackIndex, int fallbackIndex)
-{
-  const std::string normalizedTrackName = Trim(trackName);
-  if (!normalizedTrackName.empty())
-  {
-    return normalizedTrackName;
-  }
-
-  const int displayIndex = trackIndex > 0 ? trackIndex : fallbackIndex + 1;
-  return std::string("Track ") + std::to_string(displayIndex);
-}
-
-bool ParsePresetTrackRequests(
-  wdl_json_element* element,
-  std::vector<PresetTrackRequest>& requests,
-  std::string& errorMessage)
-{
-  errorMessage.clear();
-  requests.clear();
-
-  if (!element || !element->is_array())
-  {
-    errorMessage = "Preset track list is missing.";
-    return false;
-  }
-
-  for (int index = 0;; ++index)
-  {
-    wdl_json_element* item = element->enum_item(index);
-    if (!item)
-    {
-      break;
-    }
-
-    if (!item->is_object())
-    {
-      continue;
-    }
-
-    PresetTrackRequest request;
-    request.cursorPosition = GetElementDouble(GetObjectItem(item, "cursorPosition"), 0.0);
-    if (!std::isfinite(request.cursorPosition) || request.cursorPosition < 0.0)
-    {
-      request.cursorPosition = 0.0;
-    }
-
-    request.sourceTrackGuid =
-      NormalizeGuidString(GetElementString(GetObjectItem(item, "sourceTrackGuid")));
-    request.trackIndex = GetElementInt(GetObjectItem(item, "trackIndex"), index + 1);
-    request.trackName = BuildPresetTrackName(
-      GetElementString(GetObjectItem(item, "trackName")),
-      request.trackIndex,
-      index);
-
-    requests.push_back(request);
-  }
-
-  if (requests.empty())
-  {
-    errorMessage = "Preset does not contain any tracks to create.";
-    return false;
-  }
-
-  return true;
-}
-
-bool CreatePresetInsertTargets(
-  wdl_json_element* element,
-  std::vector<InsertTargetSnapshot>& snapshots,
-  std::string& errorMessage)
-{
-  errorMessage.clear();
-  snapshots.clear();
-
-  if (!CountTracks || !GetTrack || !InsertTrackAtIndex || !GetTrackGUID)
-  {
-    errorMessage = "REAPER track creation API is unavailable.";
-    return false;
-  }
-
-  if (!GetSetMediaTrackInfo_String)
-  {
-    errorMessage = "REAPER track naming API is unavailable.";
-    return false;
-  }
-
-  std::vector<PresetTrackRequest> requests;
-  if (!ParsePresetTrackRequests(element, requests, errorMessage))
-  {
-    return false;
-  }
-
-  std::string projectPath;
-  ReaProject* project = GetActiveProject(&projectPath);
-  snapshots.reserve(requests.size());
-
-  for (const PresetTrackRequest& request : requests)
-  {
-    const int insertIndex = std::max(0, CountTracks(project));
-    InsertTrackAtIndex(insertIndex, true);
-
-    MediaTrack* track = GetTrack(project, insertIndex);
-    if (!track)
-    {
-      errorMessage = "REAPER created a preset track but it could not be resolved.";
-      return false;
-    }
-
-    std::vector<char> trackName(request.trackName.begin(), request.trackName.end());
-    trackName.push_back('\0');
-    GetSetMediaTrackInfo_String(track, "P_NAME", trackName.data(), true);
-
-    InsertTargetSnapshot snapshot;
-    snapshot.cursorPosition = request.cursorPosition;
-    snapshot.projectPath = projectPath;
-    snapshot.trackGuid = GuidToStringValue(GetTrackGUID(track));
-    snapshot.trackIndex = FindTrackIndex(project, track);
-    snapshot.trackName = ReadTrackNameValue(track, snapshot.trackIndex);
-
-    if (snapshot.trackGuid.empty())
-    {
-      errorMessage = "REAPER created a preset track but did not return its GUID.";
-      return false;
-    }
-
-    snapshots.push_back(snapshot);
-  }
-
-  if (TrackList_AdjustWindows)
-  {
-    TrackList_AdjustWindows(false);
-  }
-
-  if (UpdateArrange)
-  {
-    UpdateArrange();
-  }
-
-  if (Undo_OnStateChange2)
-  {
-    Undo_OnStateChange2(project, "Splicerr: create queue preset tracks");
-  }
-  else if (Undo_OnStateChange)
-  {
-    Undo_OnStateChange("Splicerr: create queue preset tracks");
-  }
-
-  return true;
-}
-
 bool PrepareInsertTargetSnapshot(const InsertTargetSnapshot& snapshot, std::string& errorMessage)
 {
   errorMessage.clear();
@@ -1327,13 +1150,36 @@ LoopFitContextSnapshot ReadLoopFitContext()
     cursorPosition = GetCursorPosition();
   }
 
-  if (TimeMap2_GetDividedBpmAtTime)
+  // TimeMap_GetTimeSigAtTime reports the real quarter-note tempo. Sample library
+  // BPM values are quarter-note based too, so this is what the loop fit ratio
+  // must be built from; TimeMap2_GetDividedBpmAtTime would hand back double the
+  // tempo in /8 time signatures and stretch loops to half length there.
+  if (TimeMap_GetTimeSigAtTime)
   {
-    snapshot.tempoBpm = TimeMap2_GetDividedBpmAtTime(project, cursorPosition);
+    double tempoAtCursor = 0.0;
+    int timeSigNumerator = 0;
+    int timeSigDenominator = 0;
+    TimeMap_GetTimeSigAtTime(
+      project,
+      cursorPosition,
+      &timeSigNumerator,
+      &timeSigDenominator,
+      &tempoAtCursor);
+
+    if (tempoAtCursor > 0.0)
+    {
+      snapshot.tempoBpm = tempoAtCursor;
+    }
   }
-  else if (Master_GetTempo)
+
+  if (snapshot.tempoBpm <= 0.0 && Master_GetTempo)
   {
     snapshot.tempoBpm = Master_GetTempo();
+  }
+
+  if (snapshot.tempoBpm <= 0.0 && TimeMap2_GetDividedBpmAtTime)
+  {
+    snapshot.tempoBpm = TimeMap2_GetDividedBpmAtTime(project, cursorPosition);
   }
 
   snapshot.keyAnalysis = AnalyzeProjectMidiForLoopFit(project);
@@ -1985,9 +1831,9 @@ bool HttpRequestWindows(
     return false;
   }
 
-  constexpr DWORD kConnectTimeoutMs = 10000;
-  constexpr DWORD kSendTimeoutMs = 30000;
-  constexpr DWORD kReceiveTimeoutMs = 30000;
+  constexpr DWORD kConnectTimeoutMs = 5000;
+  constexpr DWORD kSendTimeoutMs = 15000;
+  constexpr DWORD kReceiveTimeoutMs = 15000;
   InternetSetOptionW(
     session,
     INTERNET_OPTION_CONNECT_TIMEOUT,
@@ -2756,8 +2602,6 @@ std::string BuildBootstrapScript()
 {
   char timeoutBuffer[16];
   snprintf(timeoutBuffer, sizeof(timeoutBuffer), "%d", kBridgeTimeoutMs);
-  char httpTimeoutBuffer[16];
-  snprintf(httpTimeoutBuffer, sizeof(httpTimeoutBuffer), "%d", kHttpBridgeTimeoutMs);
 
   return std::string(R"JS(
 (function () {
@@ -2772,8 +2616,7 @@ std::string BuildBootstrapScript()
 
   const pending = new Map();
   let nextRequestId = 1;
-  const defaultTimeoutMs = )JS") + timeoutBuffer + R"JS(;
-  const httpTimeoutMs = )JS" + httpTimeoutBuffer + R"JS(;
+  const timeoutMs = )JS") + timeoutBuffer + R"JS(;
 
   function emitUnavailable() {
     document.dispatchEvent(new Event('reaperapi-unavailable'));
@@ -2831,20 +2674,6 @@ std::string BuildBootstrapScript()
     onNativeMessage(event.detail);
   });
 
-  function getNativeTimeoutMs(method, args) {
-    if (method !== 'HttpRequest') {
-      return defaultTimeoutMs;
-    }
-
-    const request = Array.isArray(args) ? args[0] : null;
-    const requestedTimeoutMs = request && Number(request.timeoutMs);
-    if (Number.isFinite(requestedTimeoutMs) && requestedTimeoutMs > 0) {
-      return Math.max(defaultTimeoutMs, requestedTimeoutMs);
-    }
-
-    return httpTimeoutMs;
-  }
-
   function callNative(method, args) {
     return new Promise(function (resolve, reject) {
       const id = String(nextRequestId++);
@@ -2859,7 +2688,7 @@ std::string BuildBootstrapScript()
       const timeoutId = window.setTimeout(function () {
         pending.delete(id);
         reject(new Error('Timed out waiting for native bridge response'));
-      }, getNativeTimeoutMs(method, args));
+      }, timeoutMs);
 
       pending.set(id, { resolve: resolve, reject: reject, timeoutId: timeoutId });
 
@@ -2930,9 +2759,6 @@ std::string BuildBootstrapScript()
     },
     CaptureInsertTarget: function () {
       return callNative('CaptureInsertTarget', []);
-    },
-    CreatePresetInsertTargets: function (tracks) {
-      return callNative('CreatePresetInsertTargets', [Array.isArray(tracks) ? tracks : []]);
     },
     HttpRequest: function (request) {
       return callNative('HttpRequest', [request && typeof request === 'object' ? request : {}]);
@@ -3273,18 +3099,6 @@ bool HandleSplicerrBridgeRequestJson(
       const bool ok = CaptureInsertTargetSnapshot(snapshot, errorMessage);
       responseJson = ok
         ? BuildResponseJson(id, true, BuildInsertTargetJson(snapshot), {})
-        : BuildResponseJson(id, false, {}, errorMessage);
-      handled = true;
-      break;
-    }
-
-    if (method == "CreatePresetInsertTargets")
-    {
-      std::vector<InsertTargetSnapshot> snapshots;
-      std::string errorMessage;
-      const bool ok = CreatePresetInsertTargets(GetArrayItem(args, 0), snapshots, errorMessage);
-      responseJson = ok
-        ? BuildResponseJson(id, true, BuildInsertTargetArrayJson(snapshots), {})
         : BuildResponseJson(id, false, {}, errorMessage);
       handled = true;
       break;

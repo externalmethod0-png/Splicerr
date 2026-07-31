@@ -6,12 +6,12 @@ import { fetch } from "@tauri-apps/plugin-http"
 import { Buffer } from "buffer"
 import { encode } from "node-wav"
 
-import { config, isSamplesDirValid, getEffectiveSamplesDir } from "$lib/shared/config.svelte"
+import { config, isSamplesDirValid } from "$lib/shared/config.svelte"
 import {
     buildPackCoverRelativePath,
     buildSampleRelativePath,
 } from "$lib/shared/file-paths"
-import { getDescrambledSampleURLWithOptions } from "./store.svelte"
+import { getDescrambledSampleURL } from "./store.svelte"
 import { decodeSamplePreview } from "./preview-audio"
 import {
     getReaperApi,
@@ -21,29 +21,13 @@ import {
 } from "../../shims/native-bridge"
 import {
     buildLoopFitRenderPlan,
-    type LoopFitRenderPlan,
-    renderLoopFitAudio,
+    renderPlannedLoopFitAudio,
 } from "./loop-fit.svelte"
-import {
-    buildDownloadManifestKey,
-    createDownloadManifestEntry,
-    findDownloadedSamplePathByRenderKey,
-    findDownloadedSamplePathBySampleUuid,
-    recordDownloadedSample,
-} from "./download-manifest"
-import {
-    createCancelledError,
-    isCancelledError,
-    raceWithAbort,
-    throwIfAborted,
-} from "./cancellation"
 
 globalThis.Buffer = Buffer // node-wav expects a global Buffer when running through Vite
 
 const inFlightSavedSamples = new Map<string, Promise<string>>()
-const reservedSampleSavePaths = new Set<string>()
 const DEFAULT_BATCH_SAVE_CONCURRENCY = 4
-const MAX_SAMPLE_PATH_COLLISION_ATTEMPTS = 10000
 
 export interface SaveSamplesResult {
     failedSamples: Array<{
@@ -51,8 +35,6 @@ export interface SaveSamplesResult {
         sampleAsset: SampleAsset
     }>
     savedPaths: string[]
-    skippedSamples: SampleAsset[]
-    skippedPaths: string[]
 }
 
 export interface SaveAndInsertSamplesProgress {
@@ -84,60 +66,32 @@ function dedupeSampleAssets(sampleAssets: SampleAsset[]) {
     )
 }
 
-function createConcurrencyLimitedRunner(limit: number, signal?: AbortSignal) {
-    const queue: Array<{
-        reject: (reason?: unknown) => void
-        task: () => void
-    }> = []
+function createConcurrencyLimitedRunner(limit: number) {
+    const queue: Array<() => void> = []
     let activeCount = 0
 
     const runNext = () => {
-        if (signal?.aborted) {
-            return
-        }
-
         while (activeCount < limit && queue.length > 0) {
-            const entry = queue.shift()
-            if (!entry) {
+            const task = queue.shift()
+            if (!task) {
                 continue
             }
 
             activeCount += 1
-            entry.task()
+            task()
         }
     }
 
-    signal?.addEventListener("abort", () => {
-        while (queue.length > 0) {
-            const entry = queue.shift()
-            entry?.reject(createCancelledError())
-        }
-    })
-
     return async function runWithLimit<T>(task: () => Promise<T>) {
-        if (signal?.aborted) {
-            throw createCancelledError()
-        }
-
         return await new Promise<T>((resolve, reject) => {
-            queue.push({
-                reject,
-                task: () => {
-                    if (signal?.aborted) {
+            queue.push(() => {
+                void task()
+                    .then(resolve)
+                    .catch(reject)
+                    .finally(() => {
                         activeCount = Math.max(0, activeCount - 1)
-                        reject(createCancelledError())
                         runNext()
-                        return
-                    }
-
-                    void task()
-                        .then(resolve)
-                        .catch(reject)
-                        .finally(() => {
-                            activeCount = Math.max(0, activeCount - 1)
-                            runNext()
-                        })
-                },
+                    })
             })
 
             runNext()
@@ -155,8 +109,12 @@ function resolveBatchSaveConcurrency(requestedConcurrency?: number) {
         Math.floor(requestedConcurrency ?? DEFAULT_BATCH_SAVE_CONCURRENCY),
     )
 
-    // Loop-fit can trigger project-key prompts, so keep that path serialized.
-    if (config.download_mode === "fit_loops") {
+    // Only the "ask" key mode can raise a project-key prompt mid-batch, so that
+    // is the single case that has to stay serialized.
+    if (
+        config.download_mode === "fit_loops" &&
+        config.loop_fit_key_mode === "ask"
+    ) {
         return 1
     }
 
@@ -168,32 +126,23 @@ function scheduleSampleSaveJobs(
     options: {
         onProgress?: (progress: SaveAndInsertSamplesProgress) => void
         saveConcurrency?: number
-        signal?: AbortSignal
     } = {},
 ) {
     const runSave = createConcurrencyLimitedRunner(
         resolveBatchSaveConcurrency(options.saveConcurrency),
-        options.signal,
     )
     let completedSaveCount = 0
 
-    return sampleAssets.map((sampleAsset, index) =>
+    return sampleAssets.map((sampleAsset) =>
         runSave(async (): Promise<ScheduledSampleSaveResult> => {
             try {
-                const absolutePath = await saveSample(sampleAsset, {
-                    ordinal: index + 1,
-                    signal: options.signal,
-                })
+                const absolutePath = await saveSample(sampleAsset)
                 return {
                     absolutePath,
                     error: null,
                     sampleAsset,
                 }
             } catch (error) {
-                if (isCancelledError(error)) {
-                    throw error
-                }
-
                 return {
                     absolutePath: null,
                     error: normalizeUnknownError(error),
@@ -201,14 +150,12 @@ function scheduleSampleSaveJobs(
                 }
             } finally {
                 completedSaveCount += 1
-                if (!options.signal?.aborted) {
-                    options.onProgress?.({
-                        current: completedSaveCount,
-                        phase: "saving",
-                        sampleAsset,
-                        total: sampleAssets.length,
-                    })
-                }
+                options.onProgress?.({
+                    current: completedSaveCount,
+                    phase: "saving",
+                    sampleAsset,
+                    total: sampleAssets.length,
+                })
             }
         }),
     )
@@ -223,68 +170,26 @@ function getSamplePack(sampleAsset: SampleAsset) {
     return pack
 }
 
-async function ensureFileDirectoryExists(filePath: string, signal?: AbortSignal) {
+async function ensureFileDirectoryExists(filePath: string) {
     const separator = sep()
     const dirs = filePath.split(separator).slice(0, -1)
     let currentPath = ""
 
     for (const dir of dirs) {
-        throwIfAborted(signal)
         currentPath += dir + separator
         if (!(await exists(currentPath))) {
-            throwIfAborted(signal)
             await mkdir(currentPath)
         }
     }
 }
 
-async function filterDownloadedSampleAssets(
-    sampleAssets: SampleAsset[],
-    samplesDir: string,
-    signal?: AbortSignal,
-) {
-    const skippedPaths: string[] = []
-    const skippedSamples: SampleAsset[] = []
-    const pendingSamples: SampleAsset[] = []
-
-    for (const sampleAsset of sampleAssets) {
-        throwIfAborted(signal)
-        const existingPath = await findDownloadedSamplePathBySampleUuid(
-            samplesDir,
-            sampleAsset.uuid,
-            signal,
-        )
-
-        if (existingPath) {
-            skippedSamples.push(sampleAsset)
-            skippedPaths.push(existingPath)
-            continue
-        }
-
-        pendingSamples.push(sampleAsset)
-    }
-
-    return {
-        pendingSamples,
-        skippedPaths,
-        skippedSamples,
-    }
-}
-
-async function ensureProjectMediaFileRegistered(
-    absolutePath: string,
-    signal?: AbortSignal,
-) {
-    throwIfAborted(signal)
+async function ensureProjectMediaFileRegistered(absolutePath: string) {
     if (!getReaperApi()?.RegisterProjectMediaFile) {
         return
     }
 
     try {
-        const registered = await raceWithAbort(
-            registerProjectMediaFile(absolutePath),
-            signal,
-        )
+        const registered = await registerProjectMediaFile(absolutePath)
         if (!registered) {
             console.warn(
                 "REAPER did not register the saved project media file",
@@ -292,10 +197,6 @@ async function ensureProjectMediaFileRegistered(
             )
         }
     } catch (error) {
-        if (isCancelledError(error)) {
-            throw error
-        }
-
         console.warn(
             "Failed to register the saved project media file",
             absolutePath,
@@ -312,7 +213,7 @@ async function closeFileSafely(file: { close: () => Promise<unknown> }) {
     }
 }
 
-export async function absoluteSamplePath(sampleAsset: SampleAsset, ordinal = 1) {
+export async function absoluteSamplePath(sampleAsset: SampleAsset) {
     if (!config.samples_dir) {
         throw new Error("Samples directory is not set")
     }
@@ -323,15 +224,11 @@ export async function absoluteSamplePath(sampleAsset: SampleAsset, ordinal = 1) 
 
     return await join(
         config.samples_dir,
-        buildSampleRelativePath(sampleAsset, { ordinal }),
+        buildSampleRelativePath(getSamplePack(sampleAsset), sampleAsset),
     )
 }
 
-async function absoluteSampleVariantPath(
-    sampleAsset: SampleAsset,
-    renderPlan: LoopFitRenderPlan,
-    ordinal = 1,
-) {
+async function absoluteSampleVariantPath(sampleAsset: SampleAsset, suffix = "") {
     if (!config.samples_dir) {
         throw new Error("Samples directory is not set")
     }
@@ -342,173 +239,62 @@ async function absoluteSampleVariantPath(
 
     return await join(
         config.samples_dir,
-        buildSampleRelativePath(sampleAsset, {
-            bpm:
-                renderPlan.mode === "fit_loops"
-                    ? renderPlan.targetTempoBpm
-                    : undefined,
-            chordType:
-                renderPlan.mode === "fit_loops"
-                    ? renderPlan.targetChordType
-                    : undefined,
-            key:
-                renderPlan.mode === "fit_loops"
-                    ? renderPlan.targetKey
-                    : undefined,
-            ordinal,
-        }),
+        buildSampleRelativePath(getSamplePack(sampleAsset), sampleAsset, suffix),
     )
 }
 
-function getReservedSampleSavePathKey(absolutePath: string) {
-    return absolutePath.trim().toLowerCase()
+async function decodePreviewToChannels(sampleAsset: SampleAsset) {
+    const blobURL = await getDescrambledSampleURL(sampleAsset)
+    return await decodeSamplePreview(blobURL, sampleAsset)
 }
 
-async function resolveWritableSampleVariantPath(
-    sampleAsset: SampleAsset,
-    renderPlan: LoopFitRenderPlan,
-    startingOrdinal: number,
-    signal?: AbortSignal,
-) {
-    let ordinal = Math.max(1, Math.floor(startingOrdinal))
-
-    for (let attempt = 0; attempt < MAX_SAMPLE_PATH_COLLISION_ATTEMPTS; attempt += 1) {
-        throwIfAborted(signal)
-        const absolutePath = await absoluteSampleVariantPath(
-            sampleAsset,
-            renderPlan,
-            ordinal,
-        )
-        const reservedPathKey = getReservedSampleSavePathKey(absolutePath)
-
-        if (!reservedSampleSavePaths.has(reservedPathKey) && !(await exists(absolutePath))) {
-            reservedSampleSavePaths.add(reservedPathKey)
-            return {
-                absolutePath,
-                release: () => reservedSampleSavePaths.delete(reservedPathKey),
-            }
-        }
-
-        ordinal += 1
-    }
-
-    throw new Error("Could not find an available sample filename.")
-}
-
-async function decodePreviewToChannels(
-    sampleAsset: SampleAsset,
-    signal?: AbortSignal,
-) {
-    const blobURL = await getDescrambledSampleURLWithOptions(sampleAsset, {
-        signal,
-    })
-    throwIfAborted(signal)
-    const decoded = await decodeSamplePreview(blobURL, sampleAsset)
-    throwIfAborted(signal)
-    return decoded
-}
-
-export async function saveSample(
-    sampleAsset: SampleAsset,
-    options: { ordinal?: number; signal?: AbortSignal } = {},
-) {
-    throwIfAborted(options.signal)
-    const samplesDir = await getEffectiveSamplesDir()
-    config.samples_dir = samplesDir
-    throwIfAborted(options.signal)
+export async function saveSample(sampleAsset: SampleAsset) {
     const renderPlan = await buildLoopFitRenderPlan(sampleAsset)
-    throwIfAborted(options.signal)
-    const ordinal = options.ordinal ?? 1
-    const renderKey = buildDownloadManifestKey(sampleAsset.uuid, renderPlan.suffix)
-    const existingDownloadedPath = await findDownloadedSamplePathByRenderKey(
-        samplesDir,
-        renderKey,
-        options.signal,
-    )
-
-    if (existingDownloadedPath) {
-        await ensureProjectMediaFileRegistered(
-            existingDownloadedPath,
-            options.signal,
-        )
-        return existingDownloadedPath
-    }
-
-    const saveKey = renderKey
+    const saveKey = `${sampleAsset.uuid}:${renderPlan.suffix || "basic"}`
     const existingSave = inFlightSavedSamples.get(saveKey)
     if (existingSave) {
-        return await raceWithAbort(existingSave, options.signal)
+        return await existingSave
     }
 
     const nextSave = (async () => {
-        throwIfAborted(options.signal)
-        const writablePath = await resolveWritableSampleVariantPath(
+        const absolutePath = await absoluteSampleVariantPath(
             sampleAsset,
-            renderPlan,
-            ordinal,
-            options.signal,
+            renderPlan.suffix,
         )
-        const { absolutePath } = writablePath
-        throwIfAborted(options.signal)
 
         if (!absolutePath) {
             throw new Error("Invalid sample path")
         }
 
-        try {
-            const decoded = await decodePreviewToChannels(
-                sampleAsset,
-                options.signal,
-            )
-            throwIfAborted(options.signal)
-            const renderedChannels =
-                renderPlan.mode === "fit_loops"
-                    ? renderLoopFitAudio(
-                          decoded.channels,
-                          renderPlan.tempoRatio,
-                          renderPlan.pitchSemitones,
-                      )
-                    : decoded.channels
-            throwIfAborted(options.signal)
-
-            const wavData = new Uint8Array(
-                encode(renderedChannels as readonly ArrayBuffer[], {
-                    bitDepth: 16,
-                    sampleRate: decoded.sampleRate,
-                }),
-            )
-            throwIfAborted(options.signal)
-
-            console.log("Sample converted, saving at", absolutePath)
-
-            await ensureFileDirectoryExists(absolutePath, options.signal)
-            throwIfAborted(options.signal)
-
-            const file = await create(absolutePath)
-            try {
-                throwIfAborted(options.signal)
-                await file.write(wavData)
-            } finally {
-                await closeFileSafely(file)
-            }
-            throwIfAborted(options.signal)
-            await ensureProjectMediaFileRegistered(absolutePath, options.signal)
-            await recordDownloadedSample(
-                samplesDir,
-                createDownloadManifestEntry({
-                    renderKey,
-                    renderMode: renderPlan.mode,
-                    renderSuffix: renderPlan.suffix,
-                    sampleAsset,
-                    savedPath: absolutePath,
-                }),
-                options.signal,
-            )
-
-            console.log("Sample saved successfully")
-        } finally {
-            writablePath.release()
+        if (await exists(absolutePath)) {
+            console.log("Sample already exists at", absolutePath)
+            await ensureProjectMediaFileRegistered(absolutePath)
+            return absolutePath
         }
+
+        const decoded = await decodePreviewToChannels(sampleAsset)
+        const renderedChannels = renderPlannedLoopFitAudio(decoded, renderPlan)
+
+        const wavData = new Uint8Array(
+            encode(renderedChannels as readonly ArrayBuffer[], {
+                bitDepth: 16,
+                sampleRate: decoded.sampleRate,
+            }),
+        )
+
+        console.log("Sample converted, saving at", absolutePath)
+
+        await ensureFileDirectoryExists(absolutePath)
+
+        const file = await create(absolutePath)
+        try {
+            await file.write(wavData)
+        } finally {
+            await closeFileSafely(file)
+        }
+        await ensureProjectMediaFileRegistered(absolutePath)
+
+        console.log("Sample saved successfully")
 
         return absolutePath
     })()
@@ -516,7 +302,7 @@ export async function saveSample(
     inFlightSavedSamples.set(saveKey, nextSave)
 
     try {
-        return await raceWithAbort(nextSave, options.signal)
+        return await nextSave
     } finally {
         inFlightSavedSamples.delete(saveKey)
     }
@@ -525,41 +311,19 @@ export async function saveSample(
 export async function saveSamples(
     sampleAssets: SampleAsset[],
     options: {
-        onProgress?: (progress: SaveAndInsertSamplesProgress) => void
         saveConcurrency?: number
-        signal?: AbortSignal
-        skipDownloaded?: boolean
     } = {},
 ): Promise<SaveSamplesResult> {
-    throwIfAborted(options.signal)
-    const samplesDir = await getEffectiveSamplesDir()
-    config.samples_dir = samplesDir
-    throwIfAborted(options.signal)
-
     const savedPaths: string[] = []
     const failedSamples: SaveSamplesResult["failedSamples"] = []
     const uniqueSampleAssets = dedupeSampleAssets(sampleAssets)
-    const { pendingSamples, skippedPaths, skippedSamples } = options.skipDownloaded
-        ? await filterDownloadedSampleAssets(
-              uniqueSampleAssets,
-              samplesDir,
-              options.signal,
-          )
-        : {
-              pendingSamples: uniqueSampleAssets,
-              skippedPaths: [],
-              skippedSamples: [],
-          }
-    const scheduledSaveJobs = scheduleSampleSaveJobs(pendingSamples, {
-        onProgress: options.onProgress,
+    const scheduledSaveJobs = scheduleSampleSaveJobs(uniqueSampleAssets, {
         saveConcurrency: options.saveConcurrency,
-        signal: options.signal,
     })
     const saveResults = await Promise.all(scheduledSaveJobs)
-    throwIfAborted(options.signal)
 
     for (const [index, saveResult] of saveResults.entries()) {
-        const sampleAsset = pendingSamples[index]
+        const sampleAsset = uniqueSampleAssets[index]
 
         if (saveResult.absolutePath) {
             savedPaths.push(saveResult.absolutePath)
@@ -585,8 +349,6 @@ export async function saveSamples(
     return {
         failedSamples,
         savedPaths,
-        skippedSamples,
-        skippedPaths,
     }
 }
 
@@ -596,22 +358,18 @@ export async function saveAndInsertSamples(
         insertTarget?: SplicerrInsertTarget | null
         onProgress?: (progress: SaveAndInsertSamplesProgress) => void
         saveConcurrency?: number
-        signal?: AbortSignal
     } = {},
 ): Promise<SaveAndInsertSamplesResult> {
-    throwIfAborted(options.signal)
-    config.samples_dir = await getEffectiveSamplesDir()
-    throwIfAborted(options.signal)
-
     const insertedPaths: string[] = []
     const failedSamples: SaveAndInsertSamplesResult["failedSamples"] = []
     const uniqueSampleAssets = dedupeSampleAssets(sampleAssets)
+    const scheduledSaveJobs = scheduleSampleSaveJobs(uniqueSampleAssets, {
+        onProgress: options.onProgress,
+        saveConcurrency: options.saveConcurrency,
+    })
 
     if (options.insertTarget) {
-        const targetPrepared = await raceWithAbort(
-            prepareInsertTarget(options.insertTarget),
-            options.signal,
-        )
+        const targetPrepared = await prepareInsertTarget(options.insertTarget)
         if (!targetPrepared) {
             throw new Error(
                 "Failed to prepare the queued REAPER track and cursor target.",
@@ -619,21 +377,8 @@ export async function saveAndInsertSamples(
         }
     }
 
-    const scheduledSaveJobs = scheduleSampleSaveJobs(uniqueSampleAssets, {
-        onProgress: options.onProgress,
-        saveConcurrency: options.saveConcurrency,
-        signal: options.signal,
-    })
-
-    let targetRestoredForInsert = !options.insertTarget
-
     for (const [index, sampleAsset] of uniqueSampleAssets.entries()) {
-        if (options.signal?.aborted) {
-            throw createCancelledError()
-        }
-
         const saveResult = await scheduledSaveJobs[index]
-        throwIfAborted(options.signal)
         if (!saveResult.absolutePath) {
             const normalizedError =
                 saveResult.error ?? new Error("Failed to save sample")
@@ -654,20 +399,6 @@ export async function saveAndInsertSamples(
         }
 
         try {
-            if (options.insertTarget && !targetRestoredForInsert) {
-                const targetPrepared = await raceWithAbort(
-                    prepareInsertTarget(options.insertTarget),
-                    options.signal,
-                )
-                if (!targetPrepared) {
-                    throw new Error(
-                        "Failed to restore the queued REAPER track and cursor target before insert.",
-                    )
-                }
-                targetRestoredForInsert = true
-            }
-
-            throwIfAborted(options.signal)
             options.onProgress?.({
                 current: index + 1,
                 phase: "inserting",
@@ -675,11 +406,7 @@ export async function saveAndInsertSamples(
                 total: uniqueSampleAssets.length,
             })
 
-            const inserted = await raceWithAbort(
-                insertMediaFile(saveResult.absolutePath),
-                options.signal,
-            )
-            throwIfAborted(options.signal)
+            const inserted = await insertMediaFile(saveResult.absolutePath)
             if (!inserted) {
                 throw new Error(
                     "Failed to insert saved media into the current project",
@@ -713,7 +440,6 @@ export async function saveAndInsertSamples(
 }
 
 export async function saveAndInsertSample(sampleAsset: SampleAsset) {
-    config.samples_dir = await getEffectiveSamplesDir()
     const absolutePath = await saveSample(sampleAsset)
     const inserted = await insertMediaFile(absolutePath)
 
@@ -738,7 +464,6 @@ export async function absolutePackImagePath(sampleAsset: SampleAsset) {
 }
 
 export async function savePackImage(sampleAsset: SampleAsset) {
-    config.samples_dir = await getEffectiveSamplesDir()
     const pack = getSamplePack(sampleAsset)
     const packImageUrl = pack.files[0]?.url
 

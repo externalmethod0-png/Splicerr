@@ -4,16 +4,12 @@ import type {
     SplicerrNativeFileStat,
     SplicerrNativeHttpResponse,
     SplicerrLoopFitContext,
-    SplicerrPresetTrackRequest,
 } from "../types/reaper-bridge"
-import { createCancelledError, throwIfAborted } from "../lib/shared/cancellation"
 
 const memoryFiles = new Map<string, Uint8Array>()
 const memoryDirectories = new Set<string>()
 const nativeHttpQueue: Array<() => Promise<void>> = []
-const DEFAULT_SAMPLES_DIRECTORY = "C:\\Splicerr"
 const MAX_NATIVE_HTTP_CONCURRENCY = 4
-const NATIVE_HTTP_BRIDGE_TIMEOUT_MS = 120_000
 
 let nativeHttpActiveCount = 0
 
@@ -106,11 +102,7 @@ export function isAbsolutePath(path: string) {
     return /^[A-Za-z]:\\/.test(normalizeWindowsPath(path))
 }
 
-export function getDefaultSamplesDirectory() {
-    return DEFAULT_SAMPLES_DIRECTORY
-}
-
-export async function getSavedProjectMediaDirectory() {
+export async function getProjectMediaDirectory() {
     const api = await waitForReaperApiAvailability()
 
     try {
@@ -131,11 +123,7 @@ export async function getSavedProjectMediaDirectory() {
         console.warn("Failed to derive project media directory from project path", error)
     }
 
-    return null
-}
-
-export async function getProjectMediaDirectory() {
-    return (await getSavedProjectMediaDirectory()) ?? getDefaultSamplesDirectory()
+    return "C:\\Splicerr"
 }
 
 export async function getLoopFitContext(): Promise<SplicerrLoopFitContext | null> {
@@ -163,17 +151,6 @@ export async function prepareInsertTarget(target: SplicerrInsertTarget) {
     }
 
     return await api.PrepareInsertTarget(target)
-}
-
-export async function createPresetInsertTargets(
-    tracks: SplicerrPresetTrackRequest[],
-) {
-    const api = await waitForReaperApiAvailability()
-    if (!api?.CreatePresetInsertTargets) {
-        return null
-    }
-
-    return await api.CreatePresetInsertTargets(tracks)
 }
 
 export async function getAppConfigDirectory() {
@@ -237,60 +214,13 @@ function drainNativeHttpQueue() {
     }
 }
 
-function enqueueNativeHttpRequest<T>(
-    task: () => Promise<T>,
-    signal?: AbortSignal | null,
-) {
-    throwIfAborted(signal)
-
+function enqueueNativeHttpRequest<T>(task: () => Promise<T>) {
     return new Promise<T>((resolve, reject) => {
-        let settled = false
-
-        const cleanup = () => {
-            signal?.removeEventListener("abort", handleAbort)
-        }
-
-        const settleResolve = (value: T) => {
-            if (settled) {
-                return
-            }
-
-            settled = true
-            cleanup()
-            resolve(value)
-        }
-
-        const settleReject = (reason: unknown) => {
-            if (settled) {
-                return
-            }
-
-            settled = true
-            cleanup()
-            reject(reason)
-        }
-
-        const handleAbort = () => {
-            settleReject(createCancelledError())
-        }
-
-        signal?.addEventListener("abort", handleAbort, { once: true })
         nativeHttpQueue.push(async () => {
-            if (signal?.aborted) {
-                settleReject(createCancelledError())
-                return
-            }
-
             try {
-                const result = await task()
-                if (signal?.aborted) {
-                    settleReject(createCancelledError())
-                    return
-                }
-
-                settleResolve(result)
+                resolve(await task())
             } catch (error) {
-                settleReject(error)
+                reject(error)
             }
         })
 
@@ -309,18 +239,14 @@ export async function httpRequest(
     input: string,
     init: RequestInit = {},
 ): Promise<Response> {
-    throwIfAborted(init.signal)
     const api = getReaperApi()
     const nativeHttpRequest = api?.HttpRequest
     const shouldAttemptNativeFallback =
         Boolean(nativeHttpRequest) && shouldUseNativeHttp(input)
 
     try {
-        const response = await window.fetch(input, init)
-        throwIfAborted(init.signal)
-        return response
+        return await window.fetch(input, init)
     } catch (browserError) {
-        throwIfAborted(init.signal)
         if (!shouldAttemptNativeFallback) {
             throw browserError
         }
@@ -334,7 +260,6 @@ export async function httpRequest(
 
     if (nativeHttpRequest && shouldUseNativeHttp(input)) {
         return await enqueueNativeHttpRequest(async () => {
-            throwIfAborted(init.signal)
             const requestBody =
                 typeof init.body === "string"
                     ? init.body
@@ -348,10 +273,8 @@ export async function httpRequest(
                     headers: normalizeRequestHeaders(init.headers),
                     method: init.method ?? "GET",
                     responseType: "arrayBuffer",
-                    timeoutMs: NATIVE_HTTP_BRIDGE_TIMEOUT_MS,
                     url: input,
                 })
-            throwIfAborted(init.signal)
 
             const body =
                 nativeResponse.bodyBase64 != null
@@ -362,12 +285,10 @@ export async function httpRequest(
                 headers: nativeResponse.headers,
                 status: nativeResponse.status,
             })
-        }, init.signal)
+        })
     }
 
-    const response = await window.fetch(input, init)
-    throwIfAborted(init.signal)
-    return response
+    return await window.fetch(input, init)
 }
 
 export async function fileExists(path: string) {

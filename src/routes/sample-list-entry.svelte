@@ -25,6 +25,7 @@
         selected,
         playing,
         sampleAsset,
+        showDownloadSelection = true,
     }: {
         class?: string
         downloadSelected: boolean
@@ -33,6 +34,7 @@
         selected: boolean
         playing: boolean
         sampleAsset: SampleAsset
+        showDownloadSelection?: boolean
     } = $props()
 
     let playButtonRef = $state<HTMLButtonElement>(null!)
@@ -71,19 +73,21 @@
     onmousedown={() => globalAudio.selectSampleAsset(sampleAsset, false)}
     ondragstart={(event) => handleSampleDrag(event, sampleAsset)}
 >
-    <div class="flex w-6 flex-shrink-0 justify-center">
-        <Checkbox
-            checked={downloadSelected}
-            disabled={downloadSelectionDisabled}
-            aria-label={`Select ${name} for download`}
-            onmousedown={(event) => event.stopPropagation()}
-            onkeydown={(event) => event.stopPropagation()}
-            onclick={(event) => {
-                event.stopPropagation()
-                ontoggleDownloadSelection(!downloadSelected)
-            }}
-        />
-    </div>
+    {#if showDownloadSelection}
+        <div class="flex w-6 flex-shrink-0 justify-center">
+            <Checkbox
+                checked={downloadSelected}
+                disabled={downloadSelectionDisabled}
+                aria-label={`Select ${name} for download`}
+                onmousedown={(event) => event.stopPropagation()}
+                onkeydown={(event) => event.stopPropagation()}
+                onclick={(event) => {
+                    event.stopPropagation()
+                    ontoggleDownloadSelection(!downloadSelected)
+                }}
+            />
+        </div>
+    {/if}
     <PackPreview {pack} />
     <Button
         variant="ghost"
@@ -135,25 +139,17 @@
             <div class="flex gap-0.5 text-xs overflow-clip text-nowrap">
                 {#each sampleAsset.tags as tag}
                     {@const active = dataStore.tags.includes(tag.uuid)}
-                    {@const excluded = dataStore.excluded_tags.includes(
-                        tag.uuid
-                    )}
                     {@const tag_summary_tag = dataStore.tag_summary.find(
                         (t: any) => t.tag.uuid == tag.uuid
                     )}
                     <TagBadge
                         label={tag.label}
                         variant="ghost"
-                        tone={excluded ? "negative" : "default"}
                         class="px-1 py-0.5 h-auto"
                         count={tag_summary_tag?.count ?? 0}
                         onclick={() => {
                             if (!active) {
                                 dataStore.tags.push(tag.uuid)
-                                dataStore.excluded_tags =
-                                    dataStore.excluded_tags.filter(
-                                        (tagId) => tagId !== tag.uuid,
-                                    )
                                 // updateTagSummary()
                                 fetchAssets()
                             }

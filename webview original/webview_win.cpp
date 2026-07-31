@@ -63,8 +63,8 @@ static std::wstring JSStringEscape(const std::string& s)
 
 using Microsoft::WRL::Callback;
 
-static constexpr const char* kLocalAppHostName = "splicerr.local";
-static constexpr const char* kLocalAppIndexUrl = "https://splicerr.local/";
+static constexpr const char* kLocalAppHostName = "surfaces-graphql.splice.com";
+static constexpr const char* kLocalAppIndexUrl = "https://surfaces-graphql.splice.com/";
 
 static std::string ToLowerAscii(std::string value);
 
@@ -151,6 +151,13 @@ static std::string GetLocalAppFileExtension(const std::string& requestPath)
   }
 
   return ToLowerAscii(fileName.substr(dotPos + 1));
+}
+
+static bool ShouldBypassLocalAppRequest(const std::string& requestPath)
+{
+  return requestPath == "/graphql" ||
+    requestPath.rfind("/graphql?", 0) == 0 ||
+    requestPath.rfind("/cdn-cgi/", 0) == 0;
 }
 
 static std::string GetLocalAppMimeType(const std::string& requestPath)
@@ -253,6 +260,11 @@ static bool TryServeLocalAppRequest(
     return false;
   }
 
+  if (ShouldBypassLocalAppRequest(requestPath))
+  {
+    return false;
+  }
+
   const std::string assetPath = NormalizeLocalAppAssetPath(requestPath);
   const EmbeddedSplicerrAsset* asset = assetPath.empty()
     ? nullptr
@@ -313,6 +325,7 @@ static std::string ToLowerAscii(std::string value)
 static bool IsTrustedSplicerrDocumentUri(const std::string& uri)
 {
   return uri == "about:blank" ||
+    uri.rfind("https://surfaces-graphql.splice.com/", 0) == 0 ||
     uri.rfind("https://splicerr.local/", 0) == 0 ||
     IsEmbeddedSplicerrUrl(uri);
 }

@@ -4,14 +4,14 @@
     import Label from "$lib/components/ui/label/label.svelte"
     import KeySelect from "$lib/components/key-select.svelte"
     import {
-        cancelLoopFitKeyPrompt,
         confirmLoopFitKeyPrompt,
         loopFitKeyDialog,
+        skipLoopFitKeyPrompt,
     } from "$lib/shared/loop-fit.svelte"
 
     $effect(() => {
         if (!loopFitKeyDialog.open && loopFitKeyDialog.resolve) {
-            cancelLoopFitKeyPrompt()
+            skipLoopFitKeyPrompt()
         }
     })
 </script>
@@ -19,9 +19,11 @@
 <Dialog.Root bind:open={loopFitKeyDialog.open}>
     <Dialog.Content class="sm:max-w-[460px]">
         <Dialog.Header>
-            <Dialog.Title>Choose Project Key</Dialog.Title>
+            <Dialog.Title>Choose Project Key (optional)</Dialog.Title>
             <Dialog.Description>
-                Splicerr could not confidently detect the active project key from MIDI notes.
+                Splicerr could not confidently detect the project key from MIDI
+                notes. Pick a key to transpose the loop, or skip to match the
+                project tempo only. The choice is remembered for this project.
             </Dialog.Description>
         </Dialog.Header>
 
@@ -53,15 +55,18 @@
                     {loopFitKeyDialog.error}
                 </p>
             {/if}
+
+            <p class="text-xs text-muted-foreground">
+                Prefer never being asked? Set Loop Fit key matching to
+                "Auto" or "Tempo only" in Settings.
+            </p>
         </div>
 
         <Dialog.Footer class="gap-2">
-            <Button variant="outline" onclick={cancelLoopFitKeyPrompt}>
-                Cancel
+            <Button variant="outline" onclick={skipLoopFitKeyPrompt}>
+                Skip (tempo only)
             </Button>
-            <Button onclick={confirmLoopFitKeyPrompt}>
-                Continue
-            </Button>
+            <Button onclick={confirmLoopFitKeyPrompt}>Transpose to key</Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>
