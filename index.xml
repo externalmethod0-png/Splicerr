@@ -2,7 +2,7 @@
 <index version="1" name="Splicerr">
   <category name="Extensions">
     <reapack name="Splicerr" type="extension" desc="Splicerr - Splice-style sample browser for REAPER">
-      <version name="1.1.0" author="externalmethod0" time="2026-07-31T00:00:00Z">
+      <version name="1.1.1" author="externalmethod0" time="2026-07-31T00:00:00Z">
         <changelog><![CDATA[Loop fit reliability release.
 
 Fixed: "Fit Loops To Track" produced loops that were up to 0.9 beats too short.
@@ -27,9 +27,9 @@ key / Tempo only). The default, Auto, never prompts.
 
 Added: the browser footer explains when a loop was saved without fitting.
 
-Note: this build has batch downloading (bulk add to track, download queue,
-multi-select) removed by design.]]></changelog>
-        <source platform="win64" file="reaper_splicerr.dll">https://github.com/externalmethod0-png/Splicerr/releases/download/v1.1.0/reaper_splicerr.dll</source>
+Install note: REAPER only loads extensions at startup, so restart REAPER after
+installing or updating.]]></changelog>
+        <source platform="win64" file="reaper_splicerr.dll">https://github.com/externalmethod0-png/Splicerr/releases/download/v1.1.1/reaper_splicerr.dll</source>
       </version>
     </reapack>
   </category>
