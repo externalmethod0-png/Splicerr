@@ -12,6 +12,36 @@ Splicerr is a native REAPER extension for Windows that embeds a Svelte/WebView U
 - optional loop-fit mode that adapts loop tempo/key before save/drag/import
 - native bridge for project path, project media path, tempo and MIDI-derived key context
 
+## Install & Update via ReaPack
+
+Splicerr is distributed as a ReaPack repository, so installing and updating works
+the same way as any other REAPER extension.
+
+**Repository URL**
+
+```
+https://raw.githubusercontent.com/externalmethod0-png/Splicerr/main/index.xml
+```
+
+**One-click setup**
+
+1. Download [`install_splicerr.lua`](install_splicerr.lua).
+2. In REAPER: `Actions -> Show action list -> Load ReaScript...` and run it once.
+   It registers the repository in ReaPack for you.
+3. `Extensions -> ReaPack -> Browse packages`, search for `Splicerr`, install it.
+4. Restart REAPER. REAPER only loads extensions at startup.
+
+**Manual setup**
+
+`Extensions -> ReaPack -> Import repositories...`, paste the repository URL above,
+then browse packages and install Splicerr.
+
+**Updating**
+
+`Extensions -> ReaPack -> Synchronize packages`, then restart REAPER.
+
+Requirements: Windows 64-bit, REAPER, and the Microsoft Edge WebView2 runtime.
+
 ## Build Commands
 
 ```bash
