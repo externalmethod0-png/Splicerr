@@ -34,3 +34,7 @@ vendor-splicerr
 *.njsproj
 *.sln
 *.sw?
+
+# personal planning notes, kept out of the published repository
+docs/commercial-release-readiness.md
+docs/mvp-roadmap.md
