@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<index version="1" name="Splicerr">
+  <category name="Extensions">
+    <reapack name="reaper_splicerr.dll" type="extension" desc="Splicerr - Splice-style sample browser for REAPER">
+      <version name="1.1.0" author="externalmethod0" time="2026-07-31T00:00:00Z">
+        <changelog><![CDATA[Loop fit reliability release.
+
+Fixed: "Fit Loops To Track" produced loops that were up to 0.9 beats too short.
+The time stretcher never processed the final partial chunk of a loop, so between
+100 ms and 440 ms went missing depending on the loop length - this is why tempo
+matching worked on some loops and not others. Fitted loops are now rendered to
+an exact whole number of beats at the project tempo.
+
+Fixed: tempo matching no longer requires key metadata. Drum, percussion and FX
+loops that carry a BPM but no key are now tempo matched too, instead of being
+saved unchanged.
+
+Fixed: the project tempo is read as the real quarter-note tempo. In /8 time
+signatures REAPER reported double the tempo, which stretched loops to half length.
+
+Fixed: the "Choose Project Key" prompt is no longer mandatory. It can be skipped
+with a dedicated button, closing it keeps the download going with tempo-only
+fitting, and the choice is remembered per project.
+
+Added: Settings -> Loop Fit: Key Matching (Auto / Ask when unsure / Fixed project
+key / Tempo only). The default, Auto, never prompts.
+
+Added: the browser footer explains when a loop was saved without fitting.
+
+Note: this build has batch downloading (bulk add to track, download queue,
+multi-select) removed by design.]]></changelog>
+        <source platform="win64">https://github.com/externalmethod0-png/Splicerr/releases/download/v1.1.0/reaper_splicerr.dll</source>
+      </version>
+    </reapack>
+  </category>
+  <metadata>
+    <link rel="website" href="https://github.com/externalmethod0-png/Splicerr">Splicerr on GitHub</link>
+  </metadata>
+</index>
